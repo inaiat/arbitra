@@ -1,0 +1,59 @@
+{
+  "name": "arbitra",
+  "version": "0.1.0",
+  "description": "Calibrate your coding agent to your standards — fast, standalone Rust CLI and MCP server for learned code preferences.",
+  "keywords": [
+    "mcp",
+    "ai",
+    "coding-agent",
+    "traits",
+    "lint",
+    "rust",
+    "codex",
+    "claude"
+  ],
+  "license": "MIT",
+  "homepage": "https://inaiat.github.io/arbitra/",
+  "bugs": {
+    "url": "https://github.com/inaiat/arbitra/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/inaiat/arbitra.git"
+  },
+  "type": "module",
+  "main": "./index.mjs",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "arbitra": "./bin/arbitra.mjs"
+  },
+  "files": [
+    "bin/arbitra.mjs",
+    "index.mjs",
+    "index.d.ts",
+    "skills/arbitra/SKILL.md",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "optionalDependencies": {
+    "arbitra-darwin-arm64": "0.1.0",
+    "arbitra-darwin-x64": "0.1.0",
+    "arbitra-linux-arm64": "0.1.0",
+    "arbitra-linux-x64": "0.1.0",
+    "arbitra-win32-arm64": "0.1.0",
+    "arbitra-win32-x64": "0.1.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

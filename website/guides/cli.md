@@ -1,0 +1,48 @@
+# CLI Reference
+
+```sh
+arbitra [--config <PATH>] <COMMAND>
+```
+
+The global `--config <PATH>` option points to an explicit `arbitra.toml`. When omitted, Arbitra discovers `arbitra.toml` upward from the current working directory (falling back to the Git root).
+
+## Subcommands
+
+| Command               | Summary                                                                                                 |
+| --------------------- | ------------------------------------------------------------------------------------------------------- |
+| `arbitra init`        | Initialize `arbitra.toml`, `.agents/traits/` (with `.gitignore`), and `.agents/skills/arbitra/SKILL.md` |
+| `arbitra mcp`         | Run the bidirectional JSON-RPC 2.0 MCP server over stdio (`derive_trait`, `check_traits`)               |
+| `arbitra check`       | Evaluate files, globs, Git working-tree diffs, or staged blobs against stored traits                    |
+| `arbitra list`        | List effective stored traits across all configured `trait_dirs` layers                                  |
+| `arbitra validate`    | Validate `arbitra.toml`, endpoint host allowlists, `.env`, and every stored trait file                  |
+| `arbitra history`     | Inspect or clear recent local review summaries and per-file decisions                                   |
+| `arbitra cache clear` | Delete all cached evaluation assessments from SQLite                                                    |
+
+## `arbitra check` options
+
+| Flag                     | Default                                | Description                                                                                |
+| ------------------------ | -------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `<INCLUDE>...`           | required unless `--diff` or `--staged` | File paths or glob patterns to evaluate (also narrows `--diff` / `--staged` selections)    |
+| `--diff[=BASE]`          | `HEAD` when flag present               | Review working-tree changes and untracked files against `BASE` (conflicts with `--staged`) |
+| `--staged`               | `false`                                | Review staged Git index blob contents, excluding unstaged working-tree edits               |
+| `--traits <LIST>`        | all stored traits                      | Comma-separated subset of trait names to evaluate                                          |
+| `--circumstances <TEXT>` | none                                   | Optional assessment context passed to the decision model                                   |
+| `--format <FMT>`         | `human`                                | Output format: `human`, `json`, or `sarif`                                                 |
+| `--fail-on <LEVEL>`      | `violation`                            | Non-zero exit threshold: `violation`, `any` (violation + inconclusive), or `never`         |
+| `--no-cache`             | `false`                                | Use an ephemeral in-memory SQLite database instead of the persistent cache file            |
+
+### Exit codes
+
+- `0` — At least one assessment ran and findings stayed below `--fail-on`.
+- `1` — Findings met or exceeded `--fail-on`.
+- `2` — Zero assessments ran (`no-traits`, `no-files`, `no-eligible-files`) or an execution/configuration error occurred.
+
+## Other subcommand flags
+
+| Command & Flag                | Default | Description                                                                     |
+| ----------------------------- | ------- | ------------------------------------------------------------------------------- |
+| `arbitra init --force`        | `false` | Overwrite existing `arbitra.toml`, `.agents/traits/.gitignore`, and `SKILL.md`  |
+| `arbitra list --json`         | `false` | Output effective trait documents as JSON                                        |
+| `arbitra history --limit <N>` | `10`    | Show the latest `N` completed reviews                                           |
+| `arbitra history --json`      | `false` | Emit JSON including per-file decisions, line ranges, revisions, and cache usage |
+| `arbitra history --clear`     | `false` | Delete recorded history rows without clearing cached assessments                |

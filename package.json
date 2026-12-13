@@ -1,0 +1,22 @@
+{
+  "name": "arbitra-workspace",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "docs:content": "pnpm --dir website run content",
+    "docs:dev": "pnpm --dir website run dev",
+    "docs:build": "pnpm --dir website run build",
+    "docs:preview": "pnpm --dir website run preview",
+    "docs:check": "pnpm --dir website run check",
+    "docs:fmt": "pnpm --dir website run fmt",
+    "test:website": "pnpm --dir website run check && pnpm --dir website run build && pnpm --dir website run test",
+    "check:npm": "vpx scripts/stage-npm-packages.mjs --check",
+    "test:npm": "vpx scripts/stage-npm-packages.mjs --check && vpx --test npm/arbitra/test/launcher.test.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "packageManager": "pnpm@12.29.0"
+}

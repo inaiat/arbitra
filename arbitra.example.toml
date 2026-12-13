@@ -1,0 +1,90 @@
+# Directories containing trait Markdown files (later entries override earlier ones by name).
+trait_dirs = [".agents/traits"]
+
+# Additional glob patterns excluded from checks (gitignored files are excluded by default).
+excludes = [
+  "**/dist/**",
+  "**/target/**",
+  "**/coverage/**",
+  "**/node_modules/**",
+  "**/.arbitra/**",
+]
+exclude_gitignored = true
+
+[execution]
+decision_concurrency = 4
+max_traits_per_batch = 16
+max_batch_bytes = 24000
+chunk_lines = 200
+# Extra lines per side and up to this many earlier import or alias lines.
+# Set to 0 to disable both kinds of context.
+context_lines = 12
+# Local review summaries and per-range decisions. Set to 0 to disable new records.
+history_limit = 100
+cache_path = ".arbitra/cache.sqlite"
+
+# ==============================================================================
+# Supported providers:
+#   - "codex"                -> local Codex CLI (`codex login` SSO, zero API key)
+#   - "agy"                  -> local Antigravity CLI (`agy login` SSO, zero API key)
+#   - "claude"               -> local Claude Code CLI (`claude` login/SSO, zero API key)
+#   - "typesafe"             -> native TypeSafe AI System One API (`jev-latest`, decision_model only)
+#   - "openrouter-decisions" -> OpenRouter Decisions API (`~typesafe/jev-latest`, decision_model only)
+#   - "openai-compatible"    -> OpenAI, Ollama, vLLM, Gemini, OpenRouter chat, corporate proxies
+# ==============================================================================
+
+[decision_model]
+provider = "codex"
+# Optional overrides for CLI providers:
+# model = "gpt-5.4-mini"
+# effort = "low"
+# command = "/Users/you/.local/bin/codex"
+
+[language_model]
+provider = "codex"
+# model = "gpt-5.4-mini"
+
+# --- Example: Antigravity CLI (`agy login` SSO, zero API key) ---
+# [decision_model]
+# provider = "agy"
+# effort = "low"
+#
+# [language_model]
+# provider = "agy"
+# effort = "low"
+
+# --- Example: Claude Code CLI (`claude` login/SSO, zero API key) ---
+# [decision_model]
+# provider = "claude"
+# model = "haiku"
+# effort = "low"
+#
+# [language_model]
+# provider = "claude"
+# model = "sonnet"
+
+# --- Example: Hybrid — TypeSafe Jev for fast decisions + Codex/AGY/Claude for reconciliation ---
+# [decision_model]
+# provider = "typesafe"
+# model = "jev-latest"
+# api_key_env = "TYPESAFE_API_KEY"
+#
+# [language_model]
+# provider = "codex"
+
+# --- Example: Local Ollama or Corporate OpenAI-compatible Gateway ---
+# [decision_model]
+# provider = "openai-compatible"
+# base_url = "http://localhost:11434/v1"
+# model = "qwen2.5-coder:14b"
+# strict_json_schema = false
+#
+# [language_model]
+# provider = "openai-compatible"
+# base_url = "http://localhost:11434/v1"
+# model = "qwen2.5-coder:14b"
+# strict_json_schema = false
+
+[security]
+# Optional host allowlist for HTTP providers (also configurable via ARBITRA_ALLOWED_HOSTS).
+allowed_hosts = []

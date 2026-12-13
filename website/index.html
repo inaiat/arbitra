@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="canonical" href="https://inaiat.github.io/arbitra/" />
+    <link rel="alternate" type="text/plain" title="Arbitra llms.txt" href="./llms.txt" />
+    <title>
+      Arbitra — Calibrate your coding agent. Enforce your standards with verified evidence.
+    </title>
+    <meta
+      name="description"
+      content="Fast, standalone Rust CLI and MCP server that turns engineering feedback into version-controlled Markdown traits and reviews code with Tree-sitter bindings, exact verified line quotes, and persistent SQLite caching."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Arbitra" />
+    <meta
+      property="og:title"
+      content="Arbitra — Calibrate your coding agent. Enforce your standards with verified evidence."
+    />
+    <meta
+      property="og:description"
+      content="Fast, standalone Rust CLI and MCP server for version-controlled code standards (.agents/traits), zero-API-key SSO backends, SARIF 2.1.0, and verified line evidence."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta
+      name="twitter:title"
+      content="Arbitra — Calibrate your coding agent. Enforce your standards with verified evidence."
+    />
+    <meta
+      name="twitter:description"
+      content="Fast, standalone Rust CLI and MCP server for version-controlled code standards (.agents/traits), zero-API-key SSO backends, SARIF 2.1.0, and verified line evidence."
+    />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23f59e0b'/%3E%3Cpath d='M13.9 9h4.2l5.6 14h-3.8l-1.1-3h-5.6l-1.1 3H8.3L13.9 9zm.4 8h3.4L16 12.4 14.3 17z' fill='%231a1102'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <div id="app"></div>
+    <dialog id="doc-search" class="modal-backdrop" aria-label="Search documentation">
+      <div class="modal-card">
+        <div class="modal-input-row">
+          <input
+            id="search-input"
+            class="modal-input"
+            type="text"
+            aria-label="Search documentation"
+            placeholder="Search guides, CLI flags, config keys or MCP tools…"
+            autocomplete="off"
+          />
+          <button class="kbd" type="button" data-action="close-search" aria-label="Close search">
+            Esc
+          </button>
+        </div>
+        <div class="modal-results"></div>
+      </div>
+    </dialog>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

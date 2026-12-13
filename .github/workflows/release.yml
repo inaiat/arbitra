@@ -1,0 +1,156 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            target: aarch64-apple-darwin
+            bin: arbitra
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+            bin: arbitra
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            bin: arbitra
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            bin: arbitra
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bin: arbitra.exe
+          - os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            bin: arbitra.exe
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Vite+
+        uses: voidzero-dev/setup-vp@v1.21.1
+        with:
+          node-version: "26"
+          cache: false
+          run-install: false
+
+      - name: Verify release tag, Cargo and npm versions
+        run: vpx scripts/stage-npm-packages.mjs --check
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build release binary
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Package Unix archive
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          mkdir -p dist
+          tar -C target/${{ matrix.target }}/release -czf dist/arbitra-${{ github.ref_name }}-${{ matrix.target }}.tar.gz arbitra
+
+      - name: Package Windows archive
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path target/${{ matrix.target }}/release/arbitra.exe -DestinationPath dist/arbitra-${{ github.ref_name }}-${{ matrix.target }}.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist/*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/${{ matrix.bin }}
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          merge-multiple: true
+          path: dist
+
+      - name: Generate SHA-256 checksums
+        run: |
+          cd dist
+          sha256sum * > checksums.txt
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: dist/*
+
+  publish-npm:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Vite+
+        uses: voidzero-dev/setup-vp@v1.21.1
+        with:
+          node-version: "26"
+          cache: false
+          run-install: false
+          registry-url: "https://registry.npmjs.org"
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bin-*
+          path: binaries
+
+      - name: Normalize binary artifact directories
+        run: |
+          for d in binaries/bin-*; do
+            target="${d#binaries/bin-}"
+            mv "$d" "binaries/$target"
+          done
+
+      - name: Verify Cargo/npm version alignment and stage npm packages
+        run: |
+          vpx scripts/stage-npm-packages.mjs --check
+          vpx scripts/stage-npm-packages.mjs --binaries-dir binaries --out-dir dist/npm
+
+      - name: Verify the packed launcher with the Linux binary
+        run: |
+          mkdir -p smoke
+          npm pack ./dist/npm/arbitra ./dist/npm/arbitra-linux-x64 --pack-destination smoke --ignore-scripts
+          cd smoke
+          npm install --prefix "$PWD" --offline --ignore-scripts --no-audit --no-fund ./*.tgz
+          ./node_modules/.bin/arbitra --version
+          ./node_modules/.bin/arbitra check --help
+
+      - name: Publish platform packages and arbitra to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          # npm uses the workflow's OIDC identity when trusted publishing is configured.
+          # A missing or invalid publishing identity must fail the job.
+          for pkg in dist/npm/arbitra-*; do
+            npm publish "./$pkg" --access public --provenance
+          done
+          npm publish ./dist/npm/arbitra --access public --provenance

@@ -1,0 +1,23 @@
+packages:
+  - .
+  - website
+
+catalog:
+  "@types/node": 26.6.11
+  typescript: 7.0.2
+  vite-plus: 1.10.0
+  vitest: 5.1.2
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.2000
+
+overrides:
+  vite@*: "catalog:"
+  vitest@*: "catalog:"
+  "@voidzero-dev/vite-plus-core>tsx": "-"
+
+strictDepBuilds: true
+trustPolicy: no-downgrade
+trustPolicyExclude:
+  - semver@6.3.1
+  - tsrs@7.1.0-beta.tsrs2
+  - tsrs@7.1.0-beta.tsrs4
+blockExoticSubdeps: true

@@ -1,0 +1,14 @@
+{
+  "name": "arbitra-website",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "content": "vpx scripts/build-content.mjs",
+    "dev": "pnpm run content && vp dev",
+    "build": "pnpm run content && vp build",
+    "preview": "vp preview",
+    "check": "pnpm run content && vp check",
+    "fmt": "vp fmt",
+    "test": "pnpm run content && vpx --test tests/content.test.ts"
+  }
+}

@@ -32,7 +32,7 @@
     "./package.json": "./package.json"
   },
   "bin": {
-    "arbitra": "./bin/arbitra.mjs"
+    "arbitra": "bin/arbitra.mjs"
   },
   "files": [
     "bin/arbitra.mjs",

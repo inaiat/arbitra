@@ -10,6 +10,16 @@ repository = "https://github.com/inaiat/arbitra"
 keywords = ["mcp", "ai", "coding-agent", "lint", "traits"]
 categories = ["command-line-utilities", "development-tools"]
 readme = "README.md"
+exclude = [
+    ".github/**",
+    "llms.txt",
+    "npm/**",
+    "package.json",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
+    "scripts/**",
+    "website/**",
+]
 
 [dependencies]
 async-trait = "0.1"

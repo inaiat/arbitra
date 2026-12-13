@@ -5,12 +5,12 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 
 export const PLATFORM_PACKAGES = Object.freeze({
-  "darwin-arm64": "arbitra-darwin-arm64",
-  "darwin-x64": "arbitra-darwin-x64",
-  "linux-arm64": "arbitra-linux-arm64",
-  "linux-x64": "arbitra-linux-x64",
-  "win32-arm64": "arbitra-win32-arm64",
-  "win32-x64": "arbitra-win32-x64",
+  "darwin-arm64": "@inaiat/arbitra-darwin-arm64",
+  "darwin-x64": "@inaiat/arbitra-darwin-x64",
+  "linux-arm64": "@inaiat/arbitra-linux-arm64",
+  "linux-x64": "@inaiat/arbitra-linux-x64",
+  "win32-arm64": "@inaiat/arbitra-win32-arm64",
+  "win32-x64": "@inaiat/arbitra-win32-x64",
 });
 
 /**
@@ -28,7 +28,7 @@ export function platformPackageName(
  *
  * Resolution order:
  * 1. `ARBITRA_BINARY_PATH` environment variable (useful for local development or custom builds).
- * 2. Installed platform optional dependency (`arbitra-<os>-<arch>`).
+ * 2. Installed platform optional dependency (`@inaiat/arbitra-<os>-<arch>`).
  */
 export function resolveBinaryPath({
   env = process.env,

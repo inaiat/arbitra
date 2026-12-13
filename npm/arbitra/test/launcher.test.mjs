@@ -17,12 +17,12 @@ const localBinary = [
 ].find((p) => existsSync(p));
 
 test("platformPackageName maps all supported targets", () => {
-  assert.equal(platformPackageName("darwin", "arm64"), "arbitra-darwin-arm64");
-  assert.equal(platformPackageName("darwin", "x64"), "arbitra-darwin-x64");
-  assert.equal(platformPackageName("linux", "arm64"), "arbitra-linux-arm64");
-  assert.equal(platformPackageName("linux", "x64"), "arbitra-linux-x64");
-  assert.equal(platformPackageName("win32", "arm64"), "arbitra-win32-arm64");
-  assert.equal(platformPackageName("win32", "x64"), "arbitra-win32-x64");
+  assert.equal(platformPackageName("darwin", "arm64"), "@inaiat/arbitra-darwin-arm64");
+  assert.equal(platformPackageName("darwin", "x64"), "@inaiat/arbitra-darwin-x64");
+  assert.equal(platformPackageName("linux", "arm64"), "@inaiat/arbitra-linux-arm64");
+  assert.equal(platformPackageName("linux", "x64"), "@inaiat/arbitra-linux-x64");
+  assert.equal(platformPackageName("win32", "arm64"), "@inaiat/arbitra-win32-arm64");
+  assert.equal(platformPackageName("win32", "x64"), "@inaiat/arbitra-win32-x64");
   assert.equal(platformPackageName("freebsd", "x64"), undefined);
 });
 
@@ -33,7 +33,7 @@ test("resolveBinaryPath uses optional dependency resolver", () => {
     arch: "arm64",
     resolve: (id) => `/fake/node_modules/${id}/bin/arbitra`,
   });
-  assert.equal(resolved, "/fake/node_modules/arbitra-darwin-arm64/bin/arbitra");
+  assert.equal(resolved, "/fake/node_modules/@inaiat/arbitra-darwin-arm64/bin/arbitra");
 });
 
 test("resolveBinaryPath gives actionable error when optional package is missing", () => {
@@ -47,7 +47,7 @@ test("resolveBinaryPath gives actionable error when optional package is missing"
           throw new Error("MODULE_NOT_FOUND");
         },
       }),
-    /Missing optional native package "arbitra-linux-x64"/,
+    /Missing optional native package "@inaiat\/arbitra-linux-x64"/,
   );
 });
 

@@ -157,7 +157,7 @@ The default groups ten statements per file and assigns one scoped trait to each 
 ```sh
 cargo build --release --locked
 vpx scripts/stage-npm-packages.mjs --current
-npm pack ./dist/npm/arbitra ./dist/npm/arbitra-$(vp env exec node -p "process.platform + '-' + process.arch")
+npm pack ./dist/npm/arbitra ./dist/npm/@inaiat/arbitra-$(vp env exec node -p "process.platform + '-' + process.arch")
 ```
 
 The release workflow verifies the tag against Cargo and npm versions, builds six native packages, and tests an offline install of the launcher and Linux x64 package. Publishing requires [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) with permission to publish each package or a valid `NPM_TOKEN` secret. The workflow publishes the launcher last.

@@ -1,6 +1,6 @@
 {
   "name": "arbitra",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Calibrate your coding agent to your standards — fast, standalone Rust CLI and MCP server for learned code preferences.",
   "keywords": [
     "mcp",
@@ -46,12 +46,12 @@
     "node": ">=20"
   },
   "optionalDependencies": {
-    "arbitra-darwin-arm64": "0.1.0",
-    "arbitra-darwin-x64": "0.1.0",
-    "arbitra-linux-arm64": "0.1.0",
-    "arbitra-linux-x64": "0.1.0",
-    "arbitra-win32-arm64": "0.1.0",
-    "arbitra-win32-x64": "0.1.0"
+    "@inaiat/arbitra-darwin-arm64": "0.1.1",
+    "@inaiat/arbitra-darwin-x64": "0.1.1",
+    "@inaiat/arbitra-linux-arm64": "0.1.1",
+    "@inaiat/arbitra-linux-x64": "0.1.1",
+    "@inaiat/arbitra-win32-arm64": "0.1.1",
+    "@inaiat/arbitra-win32-x64": "0.1.1"
   },
   "publishConfig": {
     "access": "public"

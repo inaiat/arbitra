@@ -138,7 +138,7 @@ jobs:
       - name: Verify the packed launcher with the Linux binary
         run: |
           mkdir -p smoke
-          npm pack ./dist/npm/arbitra ./dist/npm/arbitra-linux-x64 --pack-destination smoke --ignore-scripts
+          npm pack ./dist/npm/arbitra ./dist/npm/@inaiat/arbitra-linux-x64 --pack-destination smoke --ignore-scripts
           cd smoke
           npm install --prefix "$PWD" --offline --ignore-scripts --no-audit --no-fund ./*.tgz
           ./node_modules/.bin/arbitra --version
@@ -150,7 +150,18 @@ jobs:
         run: |
           # npm uses the workflow's OIDC identity when trusted publishing is configured.
           # A missing or invalid publishing identity must fail the job.
-          for pkg in dist/npm/arbitra-*; do
-            npm publish "./$pkg" --access public --provenance
+          publish_if_missing() {
+            local dir="$1"
+            local spec
+            spec="$(vp env exec node -e "const p = JSON.parse(require('fs').readFileSync(process.argv[1] + '/package.json', 'utf8')); console.log(p.name + '@' + p.version);" "$dir")"
+            if npm view "$spec" version >/dev/null 2>&1; then
+              echo "Skipping already published $spec"
+              return 0
+            fi
+            npm publish "$dir" --access public --provenance
+            sleep 3
+          }
+          for pkg in dist/npm/@inaiat/arbitra-*; do
+            publish_if_missing "./$pkg"
           done
-          npm publish ./dist/npm/arbitra --access public --provenance
+          publish_if_missing ./dist/npm/arbitra

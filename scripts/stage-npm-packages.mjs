@@ -9,7 +9,7 @@ const mainPkgPath = join(root, "npm/arbitra/package.json");
 
 export const TARGETS = [
   {
-    pkg: "arbitra-darwin-arm64",
+    pkg: "@inaiat/arbitra-darwin-arm64",
     rustTarget: "aarch64-apple-darwin",
     os: "darwin",
     cpu: "arm64",
@@ -17,7 +17,7 @@ export const TARGETS = [
     description: "Native arbitra binary for macOS ARM64",
   },
   {
-    pkg: "arbitra-darwin-x64",
+    pkg: "@inaiat/arbitra-darwin-x64",
     rustTarget: "x86_64-apple-darwin",
     os: "darwin",
     cpu: "x64",
@@ -25,7 +25,7 @@ export const TARGETS = [
     description: "Native arbitra binary for macOS x64",
   },
   {
-    pkg: "arbitra-linux-arm64",
+    pkg: "@inaiat/arbitra-linux-arm64",
     rustTarget: "aarch64-unknown-linux-gnu",
     os: "linux",
     cpu: "arm64",
@@ -34,7 +34,7 @@ export const TARGETS = [
     description: "Native arbitra binary for Linux ARM64 (glibc)",
   },
   {
-    pkg: "arbitra-linux-x64",
+    pkg: "@inaiat/arbitra-linux-x64",
     rustTarget: "x86_64-unknown-linux-gnu",
     os: "linux",
     cpu: "x64",
@@ -43,7 +43,7 @@ export const TARGETS = [
     description: "Native arbitra binary for Linux x64 (glibc)",
   },
   {
-    pkg: "arbitra-win32-arm64",
+    pkg: "@inaiat/arbitra-win32-arm64",
     rustTarget: "aarch64-pc-windows-msvc",
     os: "win32",
     cpu: "arm64",
@@ -51,7 +51,7 @@ export const TARGETS = [
     description: "Native arbitra binary for Windows ARM64",
   },
   {
-    pkg: "arbitra-win32-x64",
+    pkg: "@inaiat/arbitra-win32-x64",
     rustTarget: "x86_64-pc-windows-msvc",
     os: "win32",
     cpu: "x64",
@@ -123,6 +123,7 @@ function stagePlatformPackage(outRoot, target, binaryPath, version) {
   const pkgJson = {
     name: target.pkg,
     repository,
+    homepage: "https://inaiat.github.io/arbitra/",
     version,
     description: target.description,
     license: "MIT",
@@ -130,9 +131,6 @@ function stagePlatformPackage(outRoot, target, binaryPath, version) {
     cpu: [target.cpu],
     ...(target.libc ? { libc: [target.libc] } : {}),
     main: `./bin/${target.binName}`,
-    bin: {
-      "arbitra-native": `./bin/${target.binName}`,
-    },
     files: ["bin", "LICENSE"],
     publishConfig: {
       access: "public",

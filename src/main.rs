@@ -1,16 +1,23 @@
 use std::env;
 use std::fs;
+use std::io::{IsTerminal, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use clap::{Parser, Subcommand, ValueEnum};
+use tokio::task::JoinHandle;
 use tracing_subscriber::EnvFilter;
 
 use arbitra::cache::EvalCache;
 use arbitra::config::{
     CONFIG_FILE_NAME, DEFAULT_CONFIG_TEMPLATE, LoadedConfig, STATE_DIR_NAME, STATE_GITIGNORE,
 };
-use arbitra::engine::evaluate::{CheckContext, CheckParams, check_traits};
+use arbitra::engine::evaluate::{
+    BatchProgress, CheckContext, CheckParams, CheckProgress, ProgressEvent,
+    check_traits_with_progress,
+};
 use arbitra::error::Result;
 use arbitra::mcp::{McpState, serve_stdio};
 use arbitra::model::build_decision_model;
@@ -69,6 +76,12 @@ enum Commands {
         /// Disable reading/writing the persistent SQLite cache for this run.
         #[arg(long)]
         no_cache: bool,
+        /// Suppress live progress output on stderr.
+        #[arg(short, long)]
+        quiet: bool,
+        /// Log every completed model batch on stderr.
+        #[arg(short, long, conflicts_with = "quiet")]
+        verbose: bool,
     },
     /// List stored traits across all configured trait directories.
     List {
@@ -163,6 +176,8 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             format,
             fail_on,
             no_cache,
+            quiet,
+            verbose,
         } => {
             let loaded = LoadedConfig::load(&cwd, cli.config.as_deref())?;
             let store = TraitStore::with_lock_path(
@@ -195,7 +210,12 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                 project_root: None,
             };
 
-            let report = check_traits(&ctx, &params).await?;
+            let show_progress = !quiet && (verbose || matches!(format, OutputFormat::Human));
+            let progress_guard = show_progress.then(|| CliProgress::start(verbose));
+            let observer = progress_guard.as_ref().map(CliProgressGuard::observer);
+            let report = check_traits_with_progress(&ctx, &params, observer).await;
+            drop(progress_guard);
+            let report = report?;
 
             match format {
                 OutputFormat::Human => print!("{}", report.format_human(&loaded.project_root)),
@@ -354,4 +374,379 @@ fn write_if_allowed(path: &Path, content: &str, force: bool) -> Result<()> {
     fs::write(path, content)?;
     println!("Wrote {}", path.display());
     Ok(())
+}
+
+const SPINNER_FRAMES: &[char] = &['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+const NON_TTY_LOG_INTERVAL: Duration = Duration::from_secs(3);
+const MAX_LABEL_CHARS: usize = 48;
+
+struct ProgressState {
+    is_tty: bool,
+    verbose: bool,
+    started: Instant,
+    last_log_at: Option<Instant>,
+    spinner_tick: usize,
+    total_batches: usize,
+    completed_batches: usize,
+    active_batches: usize,
+    completed_assessments: usize,
+    total_assessments: usize,
+    total_findings: usize,
+    in_flight: Vec<String>,
+    current_label: String,
+    has_live_line: bool,
+    finished: bool,
+}
+
+impl ProgressState {
+    fn clear_live_line(&mut self, err: &mut impl std::io::Write) {
+        if self.has_live_line {
+            let _ = write!(err, "\r\x1b[2K");
+            let _ = err.flush();
+            self.has_live_line = false;
+        }
+    }
+
+    fn render_live_line(&mut self, err: &mut impl std::io::Write) {
+        if !self.is_tty || self.finished || self.total_batches == 0 {
+            return;
+        }
+        let spinner = SPINNER_FRAMES[self.spinner_tick % SPINNER_FRAMES.len()];
+        let elapsed_ms = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let elapsed = format_duration_ms(elapsed_ms);
+        let findings_part = if self.total_findings > 0 {
+            format!(" | {} finding(s)", self.total_findings)
+        } else {
+            String::new()
+        };
+        let label = truncate_left(&self.current_label, MAX_LABEL_CHARS);
+        let _ = write!(
+            err,
+            "\r\x1b[2K{spinner} [{}/{} calls | {} active | {}/{} checks{findings_part} | {elapsed}] {label}",
+            self.completed_batches,
+            self.total_batches,
+            self.active_batches,
+            self.completed_assessments,
+            self.total_assessments,
+        );
+        let _ = err.flush();
+        self.has_live_line = true;
+    }
+}
+
+struct CliProgress {
+    state: Mutex<ProgressState>,
+}
+
+struct CliProgressGuard {
+    progress: Arc<CliProgress>,
+    ticker: Option<JoinHandle<()>>,
+}
+
+impl CliProgressGuard {
+    fn observer(&self) -> Arc<dyn CheckProgress> {
+        let observer: Arc<CliProgress> = Arc::clone(&self.progress);
+        observer
+    }
+}
+
+impl Drop for CliProgressGuard {
+    fn drop(&mut self) {
+        if let Some(handle) = self.ticker.take() {
+            handle.abort();
+        }
+        if let Ok(mut state) = self.progress.state.lock() {
+            state.finished = true;
+            let mut err = std::io::stderr().lock();
+            state.clear_live_line(&mut err);
+        }
+    }
+}
+
+impl CliProgress {
+    fn start(verbose: bool) -> CliProgressGuard {
+        let is_tty = std::io::stderr().is_terminal();
+        let progress = Arc::new(Self {
+            state: Mutex::new(ProgressState {
+                is_tty,
+                verbose,
+                started: Instant::now(),
+                last_log_at: None,
+                spinner_tick: 0,
+                total_batches: 0,
+                completed_batches: 0,
+                active_batches: 0,
+                completed_assessments: 0,
+                total_assessments: 0,
+                total_findings: 0,
+                in_flight: Vec::new(),
+                current_label: String::new(),
+                has_live_line: false,
+                finished: false,
+            }),
+        });
+        let ticker = is_tty.then(|| {
+            let progress = Arc::clone(&progress);
+            tokio::spawn(async move {
+                let mut interval = tokio::time::interval(Duration::from_millis(250));
+                interval.tick().await;
+                loop {
+                    interval.tick().await;
+                    let Ok(mut state) = progress.state.lock() else {
+                        break;
+                    };
+                    if state.finished {
+                        break;
+                    }
+                    if state.total_batches > 0 && state.completed_batches < state.total_batches {
+                        state.spinner_tick = state.spinner_tick.wrapping_add(1);
+                        let mut err = std::io::stderr().lock();
+                        state.render_live_line(&mut err);
+                    }
+                }
+            })
+        });
+        CliProgressGuard { progress, ticker }
+    }
+}
+
+impl CheckProgress for CliProgress {
+    fn on_event(&self, event: ProgressEvent) {
+        let Ok(mut state) = self.state.lock() else {
+            return;
+        };
+        if state.finished {
+            return;
+        }
+        let mut err = std::io::stderr().lock();
+        match event {
+            ProgressEvent::Planned(plan) => {
+                state.total_batches = plan.total_batches;
+                state.total_assessments = plan.total_assessments;
+                state.completed_assessments = plan.cached_assessments;
+                if plan.total_batches == 0 && !state.verbose {
+                    return;
+                }
+                state.clear_live_line(&mut err);
+                let _ = writeln!(
+                    err,
+                    "Checking {} of {} file(s) with {} trait(s): {} assessment(s) ({} cached, {} pending in {} model call(s), concurrency {}, model {}).",
+                    plan.eligible_files,
+                    plan.selected_files,
+                    plan.selected_traits,
+                    plan.total_assessments,
+                    plan.cached_assessments,
+                    plan.pending_assessments,
+                    plan.total_batches,
+                    plan.concurrency,
+                    display_model_id(&plan.model_id),
+                );
+                let _ = err.flush();
+            }
+            ProgressEvent::BatchStarted {
+                file,
+                review_start,
+                review_end,
+                active_batches,
+                completed_batches,
+                total_batches,
+                completed_assessments,
+                total_assessments,
+                total_findings,
+                ..
+            } => {
+                let label = format_location(&file, review_start, review_end);
+                state.active_batches = active_batches;
+                state.completed_batches = completed_batches;
+                state.total_batches = total_batches;
+                state.completed_assessments = completed_assessments;
+                state.total_assessments = total_assessments;
+                state.total_findings = total_findings;
+                state.in_flight.push(label.clone());
+                state.current_label = label;
+                if state.is_tty {
+                    state.render_live_line(&mut err);
+                }
+            }
+            ProgressEvent::BatchCompleted(batch) => {
+                let completed_label =
+                    format_location(&batch.file, batch.review_start, batch.review_end);
+                if let Some(pos) = state.in_flight.iter().position(|l| l == &completed_label) {
+                    state.in_flight.remove(pos);
+                }
+                state.active_batches = batch.active_batches;
+                state.completed_batches = batch.batch_index;
+                state.total_batches = batch.total_batches;
+                state.completed_assessments = batch.completed_assessments;
+                state.total_assessments = batch.total_assessments;
+                state.total_findings = batch.total_findings;
+                state.current_label = state
+                    .in_flight
+                    .last()
+                    .cloned()
+                    .unwrap_or_else(|| completed_label.clone());
+
+                if state.verbose {
+                    state.clear_live_line(&mut err);
+                    let _ = writeln!(
+                        err,
+                        "[{}/{}] {} ({} trait(s), {}) {}",
+                        batch.batch_index,
+                        batch.total_batches,
+                        completed_label,
+                        batch.trait_names.len(),
+                        format_duration_ms(batch.batch_elapsed_ms),
+                        format_batch_outcome(&batch),
+                    );
+                    let _ = err.flush();
+                    if state.is_tty && batch.batch_index < batch.total_batches {
+                        state.render_live_line(&mut err);
+                    }
+                } else if state.is_tty {
+                    state.render_live_line(&mut err);
+                } else {
+                    let should_log = batch.batch_index == 1
+                        || batch.batch_index == batch.total_batches
+                        || batch.findings_in_batch > 0
+                        || state
+                            .last_log_at
+                            .is_none_or(|t| t.elapsed() >= NON_TTY_LOG_INTERVAL);
+                    if should_log {
+                        let findings_part = if batch.total_findings > 0 {
+                            format!(" | {} finding(s)", batch.total_findings)
+                        } else {
+                            String::new()
+                        };
+                        let _ = writeln!(
+                            err,
+                            "[{}/{} calls | {}/{} checks{findings_part} | {}] {} ({})",
+                            batch.batch_index,
+                            batch.total_batches,
+                            batch.completed_assessments,
+                            batch.total_assessments,
+                            format_duration_ms(batch.total_elapsed_ms),
+                            completed_label,
+                            format_batch_outcome(&batch),
+                        );
+                        let _ = err.flush();
+                        state.last_log_at = Some(Instant::now());
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn display_model_id(model_id: &str) -> &str {
+    match model_id.rsplit_once(':') {
+        Some((prefix, suffix))
+            if suffix.len() == 64 && suffix.bytes().all(|b| b.is_ascii_hexdigit()) =>
+        {
+            prefix
+        }
+        _ => model_id,
+    }
+}
+
+fn format_location(file: &str, start: usize, end: usize) -> String {
+    if start == end {
+        format!("{file}:{start}")
+    } else {
+        format!("{file}:{start}-{end}")
+    }
+}
+
+fn format_batch_outcome(batch: &BatchProgress) -> String {
+    if batch.findings_in_batch == 0 {
+        return "ok".to_owned();
+    }
+    let inconclusive = batch
+        .findings_in_batch
+        .saturating_sub(batch.violations_in_batch);
+    match (batch.violations_in_batch, inconclusive) {
+        (v, 0) => format!("{v} violation(s)"),
+        (0, i) => format!("{i} inconclusive"),
+        (v, i) => format!("{v} violation(s), {i} inconclusive"),
+    }
+}
+
+fn format_duration_ms(ms: u64) -> String {
+    let total_secs = ms / 1000;
+    let tenths = (ms % 1000) / 100;
+    if total_secs >= 60 {
+        let mins = total_secs / 60;
+        let secs = total_secs % 60;
+        format!("{mins}m{secs:02}s")
+    } else {
+        format!("{total_secs}.{tenths}s")
+    }
+}
+
+fn truncate_left(text: &str, max_chars: usize) -> String {
+    let count = text.chars().count();
+    if count <= max_chars {
+        return text.to_owned();
+    }
+    let keep = max_chars.saturating_sub(3);
+    let tail: String = text.chars().skip(count - keep).collect();
+    format!("...{tail}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn display_model_id_strips_internal_hash_suffix() {
+        let hashed = format!("codex:default:{}", "a".repeat(64));
+        assert_eq!(display_model_id(&hashed), "codex:default");
+        assert_eq!(display_model_id("codex:gpt-5.4-mini"), "codex:gpt-5.4-mini");
+    }
+
+    #[test]
+    fn format_duration_handles_subminute_and_minutes() {
+        assert_eq!(format_duration_ms(0), "0.0s");
+        assert_eq!(format_duration_ms(4_250), "4.2s");
+        assert_eq!(format_duration_ms(65_000), "1m05s");
+    }
+
+    #[test]
+    fn truncate_left_preserves_short_and_clips_long_paths() {
+        assert_eq!(truncate_left("src/app.ts:1-10", 48), "src/app.ts:1-10");
+        let clipped = truncate_left("apps/copilot-agent/src/infra/mlflow.ts:1-200", 20);
+        assert_eq!(clipped.chars().count(), 20);
+        assert_eq!(clipped, "...a/mlflow.ts:1-200");
+    }
+
+    #[test]
+    fn format_batch_outcome_summarizes_findings() {
+        let mut batch = BatchProgress {
+            file: "src/app.ts".into(),
+            review_start: 1,
+            review_end: 20,
+            trait_names: vec!["a".into()],
+            batch_index: 1,
+            total_batches: 2,
+            active_batches: 0,
+            completed_assessments: 1,
+            total_assessments: 2,
+            findings_in_batch: 0,
+            violations_in_batch: 0,
+            total_findings: 0,
+            total_violations: 0,
+            batch_elapsed_ms: 100,
+            total_elapsed_ms: 100,
+        };
+        assert_eq!(format_batch_outcome(&batch), "ok");
+        batch.findings_in_batch = 2;
+        batch.violations_in_batch = 2;
+        assert_eq!(format_batch_outcome(&batch), "2 violation(s)");
+        batch.violations_in_batch = 1;
+        assert_eq!(
+            format_batch_outcome(&batch),
+            "1 violation(s), 1 inconclusive"
+        );
+        batch.violations_in_batch = 0;
+        assert_eq!(format_batch_outcome(&batch), "2 inconclusive");
+    }
 }

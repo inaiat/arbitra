@@ -1,8 +1,9 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use futures::future::try_join_all;
@@ -352,6 +353,61 @@ impl CheckReport {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckPlan {
+    pub selected_files: usize,
+    pub eligible_files: usize,
+    pub selected_traits: usize,
+    pub total_assessments: usize,
+    pub cached_assessments: usize,
+    pub pending_assessments: usize,
+    pub total_batches: usize,
+    pub concurrency: usize,
+    pub model_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BatchProgress {
+    pub file: String,
+    pub review_start: usize,
+    pub review_end: usize,
+    pub trait_names: Vec<String>,
+    pub batch_index: usize,
+    pub total_batches: usize,
+    pub active_batches: usize,
+    pub completed_assessments: usize,
+    pub total_assessments: usize,
+    pub findings_in_batch: usize,
+    pub violations_in_batch: usize,
+    pub total_findings: usize,
+    pub total_violations: usize,
+    pub batch_elapsed_ms: u64,
+    pub total_elapsed_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProgressEvent {
+    Planned(CheckPlan),
+    BatchStarted {
+        file: String,
+        review_start: usize,
+        review_end: usize,
+        trait_count: usize,
+        active_batches: usize,
+        completed_batches: usize,
+        total_batches: usize,
+        completed_assessments: usize,
+        total_assessments: usize,
+        total_findings: usize,
+        total_elapsed_ms: u64,
+    },
+    BatchCompleted(BatchProgress),
+}
+
+pub trait CheckProgress: Send + Sync {
+    fn on_event(&self, event: ProgressEvent);
+}
+
 pub struct CheckContext<'a> {
     pub project_root: &'a Path,
     pub cwd: &'a Path,
@@ -364,6 +420,14 @@ pub struct CheckContext<'a> {
 }
 
 pub async fn check_traits(ctx: &CheckContext<'_>, params: &CheckParams) -> Result<CheckReport> {
+    check_traits_with_progress(ctx, params, None).await
+}
+
+pub async fn check_traits_with_progress(
+    ctx: &CheckContext<'_>,
+    params: &CheckParams,
+    progress: Option<Arc<dyn CheckProgress>>,
+) -> Result<CheckReport> {
     let started = Instant::now();
     let elapsed_ms = || u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     let selected_traits = resolve_selected_traits(ctx.store, params.trait_names.as_deref())?;
@@ -409,26 +473,79 @@ pub async fn check_traits(ctx: &CheckContext<'_>, params: &CheckParams) -> Resul
         });
     }
 
-    let semaphore = Arc::new(Semaphore::new(ctx.execution.decision_concurrency));
-    let file_futs = files.iter().map(|(path, blob)| async {
-        evaluate_file(
+    let canon_root =
+        fs::canonicalize(ctx.project_root).unwrap_or_else(|_| ctx.project_root.to_path_buf());
+    let mut prepared_files = Vec::new();
+    for (path, blob) in &files {
+        let prepared = prepare_file(
             path,
             blob.as_deref(),
+            &canon_root,
             ctx,
             &selected_traits,
             params.circumstances.as_deref(),
-            &semaphore,
         )
-        .await
         .map_err(|source| ArbitraError::CheckIncomplete {
             path: path.clone(),
             source: Box::new(source),
-        })
+        })?;
+        if let Some(file) = prepared {
+            prepared_files.push(file);
+        }
+    }
+
+    let total_assessments: usize = prepared_files.iter().map(|f| f.assessments).sum();
+    let cached_assessments: usize = prepared_files.iter().map(|f| f.cache_hits).sum();
+    let total_batches: usize = prepared_files.iter().map(|f| f.model_calls).sum();
+    let initial_findings: usize = prepared_files.iter().map(|f| f.cached_findings).sum();
+    let initial_violations: usize = prepared_files.iter().map(|f| f.cached_violations).sum();
+
+    if let Some(observer) = &progress
+        && !prepared_files.is_empty()
+    {
+        observer.on_event(ProgressEvent::Planned(CheckPlan {
+            selected_files: files.len(),
+            eligible_files: prepared_files.len(),
+            selected_traits: selected_traits.len(),
+            total_assessments,
+            cached_assessments,
+            pending_assessments: total_assessments.saturating_sub(cached_assessments),
+            total_batches,
+            concurrency: ctx.execution.decision_concurrency,
+            model_id: ctx.decision_model.model_id().to_owned(),
+        }));
+    }
+
+    let tracker = Arc::new(ProgressTracker {
+        observer: progress,
+        started,
+        total_batches,
+        total_assessments,
+        active_batches: AtomicUsize::new(0),
+        completed_batches: AtomicUsize::new(0),
+        completed_assessments: AtomicUsize::new(cached_assessments),
+        total_findings: AtomicUsize::new(initial_findings),
+        total_violations: AtomicUsize::new(initial_violations),
+    });
+
+    let semaphore = Arc::new(Semaphore::new(ctx.execution.decision_concurrency));
+    let file_futs = prepared_files.into_iter().map(|prepared| {
+        let path = prepared.path.clone();
+        let semaphore = Arc::clone(&semaphore);
+        let tracker = Arc::clone(&tracker);
+        async move {
+            execute_prepared_file(prepared, ctx, &semaphore, &tracker)
+                .await
+                .map_err(|source| ArbitraError::CheckIncomplete {
+                    path,
+                    source: Box::new(source),
+                })
+        }
     });
     let mut checked_traits = HashSet::new();
     let mut reports = Vec::new();
     let mut history = Vec::new();
-    for evaluated in try_join_all(file_futs).await?.into_iter().flatten() {
+    for evaluated in try_join_all(file_futs).await? {
         summary.checked_files += 1;
         summary.assessments += evaluated.assessments;
         summary.cache_hits += evaluated.cache_hits;
@@ -528,14 +645,100 @@ struct ChunkEvaluation {
     decisions: Vec<DecisionRecord>,
 }
 
-async fn evaluate_file(
+struct ProgressTracker {
+    observer: Option<Arc<dyn CheckProgress>>,
+    started: Instant,
+    total_batches: usize,
+    total_assessments: usize,
+    active_batches: AtomicUsize,
+    completed_batches: AtomicUsize,
+    completed_assessments: AtomicUsize,
+    total_findings: AtomicUsize,
+    total_violations: AtomicUsize,
+}
+
+impl ProgressTracker {
+    fn elapsed_ms(&self) -> u64 {
+        u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+}
+
+struct ActiveBatchGuard<'a> {
+    counter: &'a AtomicUsize,
+    released: bool,
+}
+
+impl<'a> ActiveBatchGuard<'a> {
+    fn acquire(counter: &'a AtomicUsize) -> (Self, usize) {
+        let active = counter.fetch_add(1, Ordering::AcqRel) + 1;
+        (
+            Self {
+                counter,
+                released: false,
+            },
+            active,
+        )
+    }
+
+    fn release(mut self) -> usize {
+        self.released = true;
+        self.counter
+            .fetch_sub(1, Ordering::AcqRel)
+            .saturating_sub(1)
+    }
+}
+
+impl Drop for ActiveBatchGuard<'_> {
+    fn drop(&mut self) {
+        if !self.released {
+            self.counter.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+}
+
+struct PreparedChunk {
+    chunk: SourceChunk,
+    cached_assessments: BTreeMap<String, (Assessment, bool)>,
+    cache_hits: usize,
+    state: Option<Value>,
+    batches: Vec<Vec<BatchItem>>,
+}
+
+struct PreparedFile {
+    path: PathBuf,
+    rel_path: String,
+    abs_path_str: String,
+    revision: String,
+    applicable_traits: Vec<String>,
+    assessments: usize,
+    cache_hits: usize,
+    model_calls: usize,
+    cached_findings: usize,
+    cached_violations: usize,
+    chunks: Vec<PreparedChunk>,
+}
+
+fn assessment_finding_counts(assessment: &Assessment) -> (usize, usize) {
+    if !assessment.requires_review() {
+        return (0, 0);
+    }
+    let findings = 1 + assessment.additional_evidence.len();
+    let violations = if assessment.classification == Classification::Violation {
+        findings
+    } else {
+        0
+    };
+    (findings, violations)
+}
+
+fn prepare_file(
     path: &Path,
     blob: Option<&str>,
+    canon_root: &Path,
     ctx: &CheckContext<'_>,
     traits: &[TraitDoc],
     circumstances: Option<&str>,
-    semaphore: &Arc<Semaphore>,
-) -> Result<Option<FileEvaluation>> {
+) -> Result<Option<PreparedFile>> {
     let bytes = read_snapshot(ctx.project_root, path, blob)?;
     // Skip binary files gracefully.
     let Ok(text) = String::from_utf8(bytes) else {
@@ -546,10 +749,8 @@ async fn evaluate_file(
     }
 
     let ignored = parse_ignore_directives_for_path(path, &text);
-    let canon_root =
-        fs::canonicalize(ctx.project_root).unwrap_or_else(|_| ctx.project_root.to_path_buf());
     let rel_path = path
-        .strip_prefix(&canon_root)
+        .strip_prefix(canon_root)
         .or_else(|_| path.strip_prefix(ctx.project_root))
         .unwrap_or(path);
     let mut applicable_traits = Vec::new();
@@ -589,22 +790,129 @@ async fn evaluate_file(
     chunks.retain(|chunk| !chunk.parts().1.trim().is_empty());
     let assessments = chunks.len() * applicable_traits.len();
 
-    let chunk_futs = chunks.iter().map(|chunk| {
-        evaluate_chunk(
-            &abs_path_str,
+    let model_id = ctx.decision_model.model_id();
+    let mut prepared_chunks = Vec::with_capacity(chunks.len());
+    let mut total_cache_hits = 0;
+    let mut total_model_calls = 0;
+    let mut cached_findings = 0;
+    let mut cached_violations = 0;
+
+    for chunk in chunks {
+        let mut cached_assessments = BTreeMap::new();
+        let mut uncached: Vec<(TraitDoc, String)> = Vec::new();
+        for t in &applicable_traits {
+            let key = EvalCache::cache_key(
+                model_id,
+                &abs_path_str,
+                &chunk,
+                &t.fingerprint(),
+                circumstances,
+            );
+            if let Some(cached) = ctx.cache.get(&key)? {
+                let (findings, violations) = assessment_finding_counts(&cached);
+                cached_findings += findings;
+                cached_violations += violations;
+                cached_assessments.insert(t.name.clone(), (cached, true));
+            } else {
+                uncached.push((t.clone(), key));
+            }
+        }
+
+        let cache_hits = cached_assessments.len();
+        total_cache_hits += cache_hits;
+
+        let (state, batches) = if uncached.is_empty() {
+            (None, Vec::new())
+        } else {
+            let (before, focus, after) = chunk.parts();
+            let mut state_map = serde_json::Map::new();
+            state_map.insert(
+                "source".to_string(),
+                json!({
+                    "text": focus,
+                    "contextBefore": before,
+                    "contextAfter": after,
+                    "reviewStartLine": chunk.review_start,
+                    "reviewEndLine": chunk.review_end,
+                    "location": {
+                        "type": "File",
+                        "path": abs_path_str,
+                        "startLine": chunk.review_start
+                    }
+                }),
+            );
+            if !chunk.bindings.is_empty() {
+                state_map["source"]["bindings"] = json!(chunk.bindings);
+            }
+            if let Some(c) = circumstances {
+                state_map.insert("circumstances".to_string(), Value::String(c.to_string()));
+            }
+            let state = Value::Object(state_map);
+            let base_bytes = serde_json::to_vec(&state)?.len();
+            let batches = build_batches(
+                &uncached,
+                base_bytes,
+                ctx.execution.max_traits_per_batch,
+                ctx.execution.max_batch_bytes,
+            )?;
+            total_model_calls += batches.len();
+            (Some(state), batches)
+        };
+
+        prepared_chunks.push(PreparedChunk {
             chunk,
-            &applicable_traits,
-            circumstances,
-            ctx,
-            semaphore,
-        )
-    });
+            cached_assessments,
+            cache_hits,
+            state,
+            batches,
+        });
+    }
+
+    Ok(Some(PreparedFile {
+        path: path.to_path_buf(),
+        rel_path: rel_path.to_string_lossy().into_owned(),
+        abs_path_str,
+        revision,
+        applicable_traits: applicable_traits.into_iter().map(|t| t.name).collect(),
+        assessments,
+        cache_hits: total_cache_hits,
+        model_calls: total_model_calls,
+        cached_findings,
+        cached_violations,
+        chunks: prepared_chunks,
+    }))
+}
+
+async fn execute_prepared_file(
+    prepared: PreparedFile,
+    ctx: &CheckContext<'_>,
+    semaphore: &Arc<Semaphore>,
+    tracker: &Arc<ProgressTracker>,
+) -> Result<FileEvaluation> {
+    let PreparedFile {
+        rel_path,
+        abs_path_str,
+        revision,
+        applicable_traits,
+        assessments,
+        chunks,
+        ..
+    } = prepared;
+
+    let rel_path_ref = rel_path.as_str();
+    let chunk_futs = chunks
+        .into_iter()
+        .map(|prepared_chunk| {
+            execute_prepared_chunk(rel_path_ref, prepared_chunk, ctx, semaphore, tracker)
+        })
+        .collect::<Vec<_>>();
     let results = try_join_all(chunk_futs).await?;
+
     let mut cache_hits = 0;
     let mut model_calls = 0;
     let mut decisions = Vec::new();
     let mut chunk_reports = Vec::new();
-    for (chunk, result) in chunks.into_iter().zip(results) {
+    for (chunk, result) in results {
         cache_hits += result.cache_hits;
         model_calls += result.model_calls;
         decisions.extend(result.decisions);
@@ -649,11 +957,11 @@ async fn evaluate_file(
     }
     chunk_reports.retain(|chunk| !chunk.findings.is_empty());
 
-    Ok(Some(FileEvaluation {
+    Ok(FileEvaluation {
         cache_hits,
         model_calls,
         history: (!decisions.is_empty()).then(|| HistoryFile {
-            path: rel_path.to_string_lossy().into_owned(),
+            path: rel_path,
             revision: revision.clone(),
             decisions,
         }),
@@ -662,99 +970,130 @@ async fn evaluate_file(
             revision,
             chunks: chunk_reports,
         },
-        traits: applicable_traits.into_iter().map(|t| t.name).collect(),
+        traits: applicable_traits,
         assessments,
-    }))
+    })
 }
 
-async fn evaluate_chunk(
-    file_path: &str,
-    chunk: &SourceChunk,
-    traits: &[TraitDoc],
-    circumstances: Option<&str>,
+async fn execute_prepared_chunk(
+    rel_path: &str,
+    prepared: PreparedChunk,
     ctx: &CheckContext<'_>,
     semaphore: &Arc<Semaphore>,
-) -> Result<ChunkEvaluation> {
+    tracker: &Arc<ProgressTracker>,
+) -> Result<(SourceChunk, ChunkEvaluation)> {
+    let PreparedChunk {
+        chunk,
+        cached_assessments,
+        cache_hits,
+        state,
+        batches,
+    } = prepared;
     let model_id = ctx.decision_model.model_id();
-    let mut assessments = BTreeMap::new();
-    let mut uncached: Vec<(TraitDoc, String)> = Vec::new();
+    let mut assessments = cached_assessments;
+    let model_calls = batches.len();
 
-    for t in traits {
-        let key = EvalCache::cache_key(model_id, file_path, chunk, &t.fingerprint(), circumstances);
-        if let Some(cached) = ctx.cache.get(&key)? {
-            assessments.insert(t.name.clone(), (cached, true));
-        } else {
-            uncached.push((t.clone(), key));
-        }
-    }
-
-    let cache_hits = assessments.len();
-    let mut model_calls = 0;
-    if !uncached.is_empty() {
-        let (before, focus, after) = chunk.parts();
-        let mut state_map = serde_json::Map::new();
-        state_map.insert(
-            "source".to_string(),
-            json!({
-                "text": focus,
-                "contextBefore": before,
-                "contextAfter": after,
-                "reviewStartLine": chunk.review_start,
-                "reviewEndLine": chunk.review_end,
-                "location": {
-                    "type": "File",
-                    "path": file_path,
-                    "startLine": chunk.review_start
-                }
-            }),
-        );
-        if !chunk.bindings.is_empty() {
-            state_map["source"]["bindings"] = json!(chunk.bindings);
-        }
-        if let Some(c) = circumstances {
-            state_map.insert("circumstances".to_string(), Value::String(c.to_string()));
-        }
-        let state = Value::Object(state_map);
-        let base_bytes = serde_json::to_vec(&state)?.len();
-
-        let batches = build_batches(
-            &uncached,
-            base_bytes,
-            ctx.execution.max_traits_per_batch,
-            ctx.execution.max_batch_bytes,
-        )?;
-
-        model_calls = batches.len();
+    if let Some(state) = state {
+        let chunk_ref = &chunk;
         let futs = batches.into_iter().map(|batch| {
             let model = Arc::clone(&ctx.decision_model);
             let sem = Arc::clone(semaphore);
             let state_clone = state.clone();
+            let tracker = Arc::clone(tracker);
             async move {
                 let _permit = sem
                     .acquire_owned()
                     .await
                     .map_err(|err| ArbitraError::Model(format!("semaphore closed: {err}")))?;
+                let (active_guard, active_batches) =
+                    ActiveBatchGuard::acquire(&tracker.active_batches);
+                if let Some(observer) = &tracker.observer {
+                    observer.on_event(ProgressEvent::BatchStarted {
+                        file: rel_path.to_owned(),
+                        review_start: chunk_ref.review_start,
+                        review_end: chunk_ref.review_end,
+                        trait_count: batch.len(),
+                        active_batches,
+                        completed_batches: tracker.completed_batches.load(Ordering::Acquire),
+                        total_batches: tracker.total_batches,
+                        completed_assessments: tracker
+                            .completed_assessments
+                            .load(Ordering::Acquire),
+                        total_assessments: tracker.total_assessments,
+                        total_findings: tracker.total_findings.load(Ordering::Acquire),
+                        total_elapsed_ms: tracker.elapsed_ms(),
+                    });
+                }
+
+                let batch_started = Instant::now();
                 let mut questions = BTreeMap::new();
                 for (trait_doc, _, question) in &batch {
                     questions.insert(trait_doc.name.clone(), question.clone());
                 }
                 let answers = model.decide(&state_clone, &questions).await?;
-                Ok::<_, ArbitraError>((batch, answers))
+
+                let mut resolved = Vec::with_capacity(batch.len());
+                let mut trait_names = Vec::with_capacity(batch.len());
+                let mut findings_in_batch = 0;
+                let mut violations_in_batch = 0;
+                for (trait_doc, cache_key, _) in batch {
+                    let ans = answers.get(&trait_doc.name).ok_or_else(|| {
+                        ArbitraError::Model(format!(
+                            "missing decision answer for trait '{}'",
+                            trait_doc.name
+                        ))
+                    })?;
+                    let assessment = answer_to_assessment(ans, chunk_ref)?;
+                    ctx.cache.put(&cache_key, model_id, &assessment)?;
+                    let (f, v) = assessment_finding_counts(&assessment);
+                    findings_in_batch += f;
+                    violations_in_batch += v;
+                    trait_names.push(trait_doc.name.clone());
+                    resolved.push((trait_doc.name, assessment));
+                }
+
+                let active_after = active_guard.release();
+                let batch_index = tracker.completed_batches.fetch_add(1, Ordering::AcqRel) + 1;
+                let completed_assessments = tracker
+                    .completed_assessments
+                    .fetch_add(resolved.len(), Ordering::AcqRel)
+                    + resolved.len();
+                let total_findings = tracker
+                    .total_findings
+                    .fetch_add(findings_in_batch, Ordering::AcqRel)
+                    + findings_in_batch;
+                let total_violations = tracker
+                    .total_violations
+                    .fetch_add(violations_in_batch, Ordering::AcqRel)
+                    + violations_in_batch;
+                if let Some(observer) = &tracker.observer {
+                    observer.on_event(ProgressEvent::BatchCompleted(BatchProgress {
+                        file: rel_path.to_owned(),
+                        review_start: chunk_ref.review_start,
+                        review_end: chunk_ref.review_end,
+                        trait_names,
+                        batch_index,
+                        total_batches: tracker.total_batches,
+                        active_batches: active_after,
+                        completed_assessments,
+                        total_assessments: tracker.total_assessments,
+                        findings_in_batch,
+                        violations_in_batch,
+                        total_findings,
+                        total_violations,
+                        batch_elapsed_ms: u64::try_from(batch_started.elapsed().as_millis())
+                            .unwrap_or(u64::MAX),
+                        total_elapsed_ms: tracker.elapsed_ms(),
+                    }));
+                }
+                Ok::<_, ArbitraError>(resolved)
             }
         });
 
         let batch_results = try_join_all(futs).await?;
-        for (batch, answers) in batch_results {
-            for (trait_doc, cache_key, _) in batch {
-                let ans = answers.get(&trait_doc.name).ok_or_else(|| {
-                    ArbitraError::Model(format!(
-                        "missing decision answer for trait '{}'",
-                        trait_doc.name
-                    ))
-                })?;
-                let assessment = answer_to_assessment(ans, chunk)?;
-                ctx.cache.put(&cache_key, model_id, &assessment)?;
-                assessments.insert(trait_doc.name, (assessment, false));
+        for resolved in batch_results {
+            for (trait_name, assessment) in resolved {
+                assessments.insert(trait_name, (assessment, false));
             }
         }
     }
@@ -785,12 +1124,15 @@ async fn evaluate_chunk(
             });
         }
     }
-    Ok(ChunkEvaluation {
-        findings,
-        cache_hits,
-        model_calls,
-        decisions,
-    })
+    Ok((
+        chunk,
+        ChunkEvaluation {
+            findings,
+            cache_hits,
+            model_calls,
+            decisions,
+        },
+    ))
 }
 
 type BatchItem = (TraitDoc, String, DecisionQuestion);
@@ -1526,5 +1868,121 @@ mod tests {
         let moved = check_traits(&ctx, &params).await.unwrap();
         assert_eq!(mock.calls.load(Ordering::SeqCst), 3);
         assert!(Path::new(&moved.files[0].path).ends_with("src/domain/bad.ts"));
+    }
+
+    #[tokio::test]
+    async fn check_traits_emits_progress_events() {
+        use std::sync::Mutex;
+
+        struct RecordingProgress(Mutex<Vec<ProgressEvent>>);
+
+        impl CheckProgress for RecordingProgress {
+            fn on_event(&self, event: ProgressEvent) {
+                self.0.lock().unwrap().push(event);
+            }
+        }
+
+        let dir = TempDir::new().unwrap();
+        let traits_dir = dir.path().join(".agents/traits");
+        fs::create_dir_all(&traits_dir).unwrap();
+        fs::create_dir_all(dir.path().join("src")).unwrap();
+
+        let t1 = TraitDoc {
+            name: "no-manual-tag".to_string(),
+            subject: "Error tag checks".to_string(),
+            requirement: "Do not inspect _tag manually.".to_string(),
+            applicability: Some("TypeScript files.".to_string()),
+            purpose: "Use typed guards.".to_string(),
+            paths: Some(vec!["src/**/*.ts".to_string()]),
+            context: None,
+        };
+        fs::write(
+            traits_dir.join("no-manual-tag.md"),
+            t1.to_markdown().unwrap(),
+        )
+        .unwrap();
+        fs::write(
+            dir.path().join("src/bad.ts"),
+            "export const isErr = (x: any) => x._tag === 'Err';\n",
+        )
+        .unwrap();
+        fs::write(dir.path().join("src/good.ts"), "export const ok = 1;\n").unwrap();
+
+        let store = TraitStore::new(vec![traits_dir]).unwrap();
+        let cache = EvalCache::in_memory().unwrap();
+        let mock = Arc::new(MockDecision {
+            calls: AtomicUsize::new(0),
+            violate_pattern: "_tag ===".to_string(),
+            additional_evidence: Vec::new(),
+        });
+        let exec = ExecutionConfig::default();
+        let ctx = CheckContext {
+            project_root: dir.path(),
+            cwd: dir.path(),
+            excludes: &[],
+            exclude_gitignored: false,
+            execution: &exec,
+            store: &store,
+            cache: &cache,
+            decision_model: mock,
+        };
+        let params = CheckParams {
+            include: vec!["src/**/*.ts".to_string()],
+            diff_base: None,
+            staged: false,
+            circumstances: None,
+            trait_names: None,
+            project_root: None,
+        };
+
+        let cold = Arc::new(RecordingProgress(Mutex::new(Vec::new())));
+        let report1 = check_traits_with_progress(&ctx, &params, Some(cold.clone()))
+            .await
+            .unwrap();
+        assert_eq!(report1.violation_count(), 1);
+        {
+            let events = cold.0.lock().unwrap();
+            assert!(matches!(
+                events.first(),
+                Some(ProgressEvent::Planned(plan))
+                    if plan.eligible_files == 2
+                        && plan.total_assessments == 2
+                        && plan.cached_assessments == 0
+                        && plan.pending_assessments == 2
+                        && plan.total_batches == 2
+            ));
+            let started_count = events
+                .iter()
+                .filter(|e| matches!(e, ProgressEvent::BatchStarted { .. }))
+                .count();
+            let completed: Vec<&BatchProgress> = events
+                .iter()
+                .filter_map(|e| match e {
+                    ProgressEvent::BatchCompleted(b) => Some(b),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(started_count, 2);
+            assert_eq!(completed.len(), 2);
+            assert_eq!(completed.last().unwrap().batch_index, 2);
+            assert_eq!(completed.last().unwrap().completed_assessments, 2);
+            assert_eq!(completed.last().unwrap().total_violations, 1);
+        }
+
+        // Second run is 100% cached: Planned reports 0 pending batches and no batch events fire.
+        let warm = Arc::new(RecordingProgress(Mutex::new(Vec::new())));
+        let report2 = check_traits_with_progress(&ctx, &params, Some(warm.clone()))
+            .await
+            .unwrap();
+        assert_eq!(report2.summary.cache_hits, 2);
+        let warm_events = warm.0.lock().unwrap();
+        assert_eq!(warm_events.len(), 1);
+        assert!(matches!(
+            warm_events.first(),
+            Some(ProgressEvent::Planned(plan))
+                if plan.cached_assessments == 2
+                    && plan.pending_assessments == 0
+                    && plan.total_batches == 0
+        ));
     }
 }

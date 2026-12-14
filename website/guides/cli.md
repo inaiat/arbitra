@@ -30,6 +30,8 @@ The global `--config <PATH>` option points to an explicit `arbitra.toml`. When o
 | `--format <FMT>`         | `human`                                | Output format: `human`, `json`, or `sarif`                                                 |
 | `--fail-on <LEVEL>`      | `violation`                            | Non-zero exit threshold: `violation`, `any` (violation + inconclusive), or `never`         |
 | `--no-cache`             | `false`                                | Use an ephemeral in-memory SQLite database instead of the persistent cache file            |
+| `-q`, `--quiet`          | `false`                                | Suppress live progress output on `stderr`                                                  |
+| `-v`, `--verbose`        | `false`                                | Log every completed model batch on `stderr` (conflicts with `--quiet`)                     |
 
 ### Exit codes
 

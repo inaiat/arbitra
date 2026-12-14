@@ -26,15 +26,16 @@ intent without introducing hidden extra obligations.
 
 ### Frontmatter fields
 
-| Field                     | Required | Rules & behavior                                                                                           |
-| ------------------------- | -------- | ---------------------------------------------------------------------------------------------------------- |
-| `name`                    | Yes      | Unique kebab-case (`^[a-z0-9]+(?:-[a-z0-9]+)*$`), max 80 chars, no `trait-` prefix, must match `<name>.md` |
-| `subject`                 | Yes      | What artifact, call site, or pattern the model should identify and assess                                  |
-| `requirement`             | Yes      | Authoritative, standalone criterion enforced on the subject                                                |
-| `applicability`           | No       | Natural-language scope and exceptions (omit when unused; blank values are rejected)                        |
-| `purpose`                 | Yes      | Explains _why_ the rule matters without adding extra unstated obligations                                  |
-| `paths`                   | No       | Array of glob patterns (e.g. `src/**/*.ts`) restricting which relative paths are evaluated                 |
-| Markdown body (`context`) | No       | Supporting guidance, examples, or diffs — explains intent only                                             |
+| Field                     | Required | Rules & behavior                                                                                                                                |
+| ------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                    | Yes      | Unique kebab-case (`^[a-z0-9]+(?:-[a-z0-9]+)*$`), max 80 chars, no `trait-` prefix, must match `<name>.md`                                      |
+| `subject`                 | Yes      | What artifact, call site, or pattern the model should identify and assess                                                                       |
+| `requirement`             | Yes      | Authoritative, standalone criterion enforced on the subject                                                                                     |
+| `applicability`           | No       | Natural-language scope and exceptions (omit when unused; blank values are rejected)                                                             |
+| `purpose`                 | Yes      | Explains _why_ the rule matters without adding extra unstated obligations                                                                       |
+| `paths`                   | No       | Array of glob patterns (e.g. `src/**/*.ts`) restricting which relative paths are evaluated                                                      |
+| `tier`                    | No       | Optional routing hint: `default` (omitted) or `fast` to route atomic traits through `[fast_decision_model]` when configured (falls back safely) |
+| Markdown body (`context`) | No       | Supporting guidance, examples, or diffs — explains intent only                                                                                  |
 
 > Keep each trait atomic. When you propose a compound rule via MCP `derive_trait`, Arbitra automatically checks atomicity and can decompose it into separate traits or reconcile conflicts against existing rules before writing.
 

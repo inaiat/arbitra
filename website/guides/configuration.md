@@ -25,6 +25,15 @@ provider = "codex"
 # model = "gpt-5.4-mini"
 # effort = "low"
 
+# Optional two-stage fast tier for atomic traits marked `tier: fast`:
+# [fast_decision_model]
+# enabled = true
+# provider = "openrouter-decisions"
+# model = "~typesafe/jev-latest"
+# api_key_env = "OPENROUTER_API_KEY"
+# concurrency = 16
+# verify_findings = true
+
 [language_model]
 provider = "codex"
 
@@ -67,6 +76,19 @@ allowed_hosts = []
 | `effort`             | `string`  | none             | Optional reasoning effort passed to CLI providers (e.g. `low`, `medium`, `high`)                                                                     |
 | `headers`            | `table`   | `{}`             | Extra HTTP headers with `${VAR_NAME}` placeholder expansion from process env or project `.env`                                                       |
 | `timeout_secs`       | `integer` | `120`            | Request / subprocess timeout in seconds                                                                                                              |
+
+## `[fast_decision_model]` (optional)
+
+Optional fast-tier decision model used for atomic traits declaring `tier: fast` in YAML frontmatter. When omitted, disabled (`enabled = false`), or missing its HTTP `api_key_env` credential, `tier: fast` traits fall back transparently to `[decision_model]`.
+
+Accepts all `[decision_model]` keys (`provider`, `base_url`, `model`, `api_key_env`, `strict_json_schema`, `command`, `effort`, `headers`, `timeout_secs`) plus:
+
+| Key                                   | Type      | Default                          | Description                                                                                                                                      |
+| ------------------------------------- | --------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `fast_decision_model.enabled`         | `boolean` | `true`                           | Toggle the fast tier without removing its provider settings                                                                                      |
+| `fast_decision_model.provider`        | `string`  | `"openrouter-decisions"`         | Fast classifier provider (`openrouter-decisions`, `typesafe`, `openai-compatible`, `codex`, `claude`, `agy`)                                     |
+| `fast_decision_model.concurrency`     | `integer` | `execution.decision_concurrency` | Independent max concurrent fast-tier batch requests (`>= 1`)                                                                                     |
+| `fast_decision_model.verify_findings` | `boolean` | `true`                           | Confirm every fast-tier `violation`/`inconclusive` with `[decision_model]` to eliminate false positives and attach verbatim quotes & suggestions |
 
 ## `[security]`
 

@@ -19,7 +19,7 @@ use crate::files::{
     SourceChunk, changed_files, file_revision, parse_ignore_directives_for_path, read_snapshot,
     review_chunks, select_files, trait_matches_path,
 };
-use crate::model::{DecisionModel, DecisionQuestion};
+use crate::model::{DecisionModel, DecisionQuestion, FastDecisionRuntime};
 use crate::store::TraitStore;
 use crate::trait_doc::{TraitDoc, validate_trait_name};
 
@@ -402,8 +402,10 @@ pub struct CheckPlan {
     pub cached_assessments: usize,
     pub pending_assessments: usize,
     pub total_batches: usize,
+    pub fast_batches: usize,
     pub concurrency: usize,
     pub model_id: String,
+    pub fast_model_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -457,6 +459,13 @@ pub struct CheckContext<'a> {
     pub store: &'a TraitStore,
     pub cache: &'a EvalCache,
     pub decision_model: Arc<dyn DecisionModel>,
+    pub fast_decision_model: Option<FastDecisionRuntime>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct FastReportModel<'a> {
+    pub model_id: &'a str,
+    pub verify_findings: bool,
 }
 
 pub struct ReportContext<'a> {
@@ -468,6 +477,7 @@ pub struct ReportContext<'a> {
     pub store: &'a TraitStore,
     pub cache: &'a EvalCache,
     pub model_id: &'a str,
+    pub fast_model: Option<FastReportModel<'a>>,
 }
 
 fn select_target_files(
@@ -546,6 +556,7 @@ pub fn report_cached(ctx: &ReportContext<'_>, params: &CheckParams) -> Result<Ch
             ctx.execution,
             ctx.cache,
             ctx.model_id,
+            ctx.fast_model,
             &selected_traits,
             params.circumstances.as_deref(),
             false,
@@ -677,6 +688,7 @@ pub async fn check_traits_with_progress(
     let total_assessments: usize = prepared_files.iter().map(|f| f.assessments).sum();
     let cached_assessments: usize = prepared_files.iter().map(|f| f.cache_hits).sum();
     let total_batches: usize = prepared_files.iter().map(|f| f.model_calls).sum();
+    let fast_batches: usize = prepared_files.iter().map(|f| f.fast_model_calls).sum();
     let initial_findings: usize = prepared_files.iter().map(|f| f.cached_findings).sum();
     let initial_violations: usize = prepared_files.iter().map(|f| f.cached_violations).sum();
 
@@ -691,15 +703,20 @@ pub async fn check_traits_with_progress(
             cached_assessments,
             pending_assessments: total_assessments.saturating_sub(cached_assessments),
             total_batches,
+            fast_batches,
             concurrency: ctx.execution.decision_concurrency,
             model_id: ctx.decision_model.model_id().to_owned(),
+            fast_model_id: ctx
+                .fast_decision_model
+                .as_ref()
+                .map(|fast| fast.model.model_id().to_owned()),
         }));
     }
 
     let tracker = Arc::new(ProgressTracker {
         observer: progress,
         started,
-        total_batches,
+        total_batches: AtomicUsize::new(total_batches),
         total_assessments,
         active_batches: AtomicUsize::new(0),
         completed_batches: AtomicUsize::new(0),
@@ -709,12 +726,17 @@ pub async fn check_traits_with_progress(
     });
 
     let semaphore = Arc::new(Semaphore::new(ctx.execution.decision_concurrency));
+    let fast_semaphore = ctx
+        .fast_decision_model
+        .as_ref()
+        .map(|fast| Arc::new(Semaphore::new(fast.concurrency)));
     let file_futs = prepared_files.into_iter().map(|prepared| {
         let path = prepared.path.clone();
         let semaphore = Arc::clone(&semaphore);
+        let fast_semaphore = fast_semaphore.as_ref().map(Arc::clone);
         let tracker = Arc::clone(&tracker);
         async move {
-            execute_prepared_file(prepared, ctx, &semaphore, &tracker)
+            execute_prepared_file(prepared, ctx, &semaphore, fast_semaphore.as_ref(), &tracker)
                 .await
                 .map_err(|source| ArbitraError::CheckIncomplete {
                     path,
@@ -828,7 +850,7 @@ struct ChunkEvaluation {
 struct ProgressTracker {
     observer: Option<Arc<dyn CheckProgress>>,
     started: Instant,
-    total_batches: usize,
+    total_batches: AtomicUsize,
     total_assessments: usize,
     active_batches: AtomicUsize,
     completed_batches: AtomicUsize,
@@ -881,7 +903,9 @@ struct PreparedChunk {
     cached_assessments: BTreeMap<String, (Assessment, bool)>,
     cache_hits: usize,
     state: Option<Value>,
+    base_bytes: usize,
     batches: Vec<Vec<BatchItem>>,
+    fast_batches: Vec<Vec<FastBatchItem>>,
 }
 
 struct PreparedFile {
@@ -893,6 +917,7 @@ struct PreparedFile {
     assessments: usize,
     cache_hits: usize,
     model_calls: usize,
+    fast_model_calls: usize,
     cached_findings: usize,
     cached_violations: usize,
     chunks: Vec<PreparedChunk>,
@@ -919,6 +944,13 @@ fn prepare_file(
     traits: &[TraitDoc],
     circumstances: Option<&str>,
 ) -> Result<Option<PreparedFile>> {
+    let fast_model = ctx
+        .fast_decision_model
+        .as_ref()
+        .map(|fast| FastReportModel {
+            model_id: fast.model.model_id(),
+            verify_findings: fast.verify_findings,
+        });
     prepare_file_inner(
         path,
         blob,
@@ -927,13 +959,14 @@ fn prepare_file(
         ctx.execution,
         ctx.cache,
         ctx.decision_model.model_id(),
+        fast_model,
         traits,
         circumstances,
         true,
     )
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn prepare_file_inner(
     path: &Path,
     blob: Option<&str>,
@@ -942,6 +975,7 @@ fn prepare_file_inner(
     execution: &ExecutionConfig,
     cache: &EvalCache,
     model_id: &str,
+    fast_model: Option<FastReportModel<'_>>,
     traits: &[TraitDoc],
     circumstances: Option<&str>,
     build_uncached_batches: bool,
@@ -998,77 +1032,127 @@ fn prepare_file_inner(
     let mut prepared_chunks = Vec::with_capacity(chunks.len());
     let mut total_cache_hits = 0;
     let mut total_model_calls = 0;
+    let mut total_fast_model_calls = 0;
     let mut cached_findings = 0;
     let mut cached_violations = 0;
 
     for chunk in chunks {
         let mut cached_assessments = BTreeMap::new();
         let mut uncached: Vec<(TraitDoc, String)> = Vec::new();
+        let mut fast_uncached: Vec<(TraitDoc, String, String)> = Vec::new();
         for t in &applicable_traits {
-            let key = EvalCache::cache_key(
-                model_id,
-                &abs_path_str,
-                &chunk,
-                &t.fingerprint(),
-                circumstances,
-            );
-            if let Some(cached) = cache.get(&key)? {
+            let fingerprint = t.fingerprint();
+            let std_key =
+                EvalCache::cache_key(model_id, &abs_path_str, &chunk, &fingerprint, circumstances);
+            if t.is_fast()
+                && let Some(fast) = fast_model
+            {
+                let fast_key = EvalCache::cache_key(
+                    fast.model_id,
+                    &abs_path_str,
+                    &chunk,
+                    &fingerprint,
+                    circumstances,
+                );
+                if let Some(fast_cached) = cache.get(&fast_key)? {
+                    if !fast.verify_findings || !fast_cached.requires_review() {
+                        let (findings, violations) = assessment_finding_counts(&fast_cached);
+                        cached_findings += findings;
+                        cached_violations += violations;
+                        cached_assessments.insert(t.name.clone(), (fast_cached, true));
+                    } else if let Some(std_cached) = cache.get(&std_key)? {
+                        let (findings, violations) = assessment_finding_counts(&std_cached);
+                        cached_findings += findings;
+                        cached_violations += violations;
+                        cached_assessments.insert(t.name.clone(), (std_cached, true));
+                    } else if build_uncached_batches {
+                        uncached.push((t.clone(), std_key));
+                    }
+                } else if (fast.verify_findings || !build_uncached_batches)
+                    && let Some(std_cached) = cache.get(&std_key)?
+                {
+                    let (findings, violations) = assessment_finding_counts(&std_cached);
+                    cached_findings += findings;
+                    cached_violations += violations;
+                    cached_assessments.insert(t.name.clone(), (std_cached, true));
+                } else if build_uncached_batches {
+                    fast_uncached.push((t.clone(), fast_key, std_key));
+                }
+            } else if let Some(cached) = cache.get(&std_key)? {
                 let (findings, violations) = assessment_finding_counts(&cached);
                 cached_findings += findings;
                 cached_violations += violations;
                 cached_assessments.insert(t.name.clone(), (cached, true));
             } else if build_uncached_batches {
-                uncached.push((t.clone(), key));
+                uncached.push((t.clone(), std_key));
             }
         }
 
         let cache_hits = cached_assessments.len();
         total_cache_hits += cache_hits;
 
-        let (state, batches) = if uncached.is_empty() {
-            (None, Vec::new())
-        } else {
-            let (before, focus, after) = chunk.parts();
-            let mut state_map = serde_json::Map::new();
-            state_map.insert(
-                "source".to_string(),
-                json!({
-                    "text": focus,
-                    "contextBefore": before,
-                    "contextAfter": after,
-                    "reviewStartLine": chunk.review_start,
-                    "reviewEndLine": chunk.review_end,
-                    "location": {
-                        "type": "File",
-                        "path": abs_path_str,
-                        "startLine": chunk.review_start
-                    }
-                }),
-            );
-            if !chunk.bindings.is_empty() {
-                state_map["source"]["bindings"] = json!(chunk.bindings);
-            }
-            if let Some(c) = circumstances {
-                state_map.insert("circumstances".to_string(), Value::String(c.to_string()));
-            }
-            let state = Value::Object(state_map);
-            let base_bytes = serde_json::to_vec(&state)?.len();
-            let batches = build_batches(
-                &uncached,
-                base_bytes,
-                execution.max_traits_per_batch,
-                execution.max_batch_bytes,
-            )?;
-            total_model_calls += batches.len();
-            (Some(state), batches)
-        };
+        let (state, base_bytes, batches, fast_batches) =
+            if uncached.is_empty() && fast_uncached.is_empty() {
+                (None, 0, Vec::new(), Vec::new())
+            } else {
+                let (before, focus, after) = chunk.parts();
+                let mut state_map = serde_json::Map::new();
+                state_map.insert(
+                    "source".to_string(),
+                    json!({
+                        "text": focus,
+                        "contextBefore": before,
+                        "contextAfter": after,
+                        "reviewStartLine": chunk.review_start,
+                        "reviewEndLine": chunk.review_end,
+                        "location": {
+                            "type": "File",
+                            "path": abs_path_str,
+                            "startLine": chunk.review_start
+                        }
+                    }),
+                );
+                if !chunk.bindings.is_empty() {
+                    state_map["source"]["bindings"] = json!(chunk.bindings);
+                }
+                if let Some(c) = circumstances {
+                    state_map.insert("circumstances".to_string(), Value::String(c.to_string()));
+                }
+                let state = Value::Object(state_map);
+                let base_bytes = serde_json::to_vec(&state)?.len();
+                let batches = if uncached.is_empty() {
+                    Vec::new()
+                } else {
+                    build_batches(
+                        &uncached,
+                        base_bytes,
+                        execution.max_traits_per_batch,
+                        execution.max_batch_bytes,
+                    )?
+                };
+                let fast_batches = if fast_uncached.is_empty() {
+                    Vec::new()
+                } else {
+                    build_fast_batches(
+                        &fast_uncached,
+                        base_bytes,
+                        execution.max_traits_per_batch,
+                        execution.max_batch_bytes,
+                    )?
+                };
+                total_model_calls += batches.len() + fast_batches.len();
+                total_fast_model_calls += fast_batches.len();
+                (Some(state), base_bytes, batches, fast_batches)
+            };
 
         prepared_chunks.push(PreparedChunk {
             chunk,
             cached_assessments,
             cache_hits,
             state,
+            base_bytes,
             batches,
+            fast_batches,
         });
     }
 
@@ -1081,6 +1165,7 @@ fn prepare_file_inner(
         assessments,
         cache_hits: total_cache_hits,
         model_calls: total_model_calls,
+        fast_model_calls: total_fast_model_calls,
         cached_findings,
         cached_violations,
         chunks: prepared_chunks,
@@ -1091,6 +1176,7 @@ async fn execute_prepared_file(
     prepared: PreparedFile,
     ctx: &CheckContext<'_>,
     semaphore: &Arc<Semaphore>,
+    fast_semaphore: Option<&Arc<Semaphore>>,
     tracker: &Arc<ProgressTracker>,
 ) -> Result<FileEvaluation> {
     let PreparedFile {
@@ -1107,7 +1193,14 @@ async fn execute_prepared_file(
     let chunk_futs = chunks
         .into_iter()
         .map(|prepared_chunk| {
-            execute_prepared_chunk(rel_path_ref, prepared_chunk, ctx, semaphore, tracker)
+            execute_prepared_chunk(
+                rel_path_ref,
+                prepared_chunk,
+                ctx,
+                semaphore,
+                fast_semaphore,
+                tracker,
+            )
         })
         .collect::<Vec<_>>();
     let results = try_join_all(chunk_futs).await?;
@@ -1151,124 +1244,354 @@ async fn execute_prepared_file(
     })
 }
 
+enum FastOutcome {
+    Final {
+        trait_name: String,
+        assessment: Assessment,
+    },
+    Verify {
+        trait_doc: TraitDoc,
+        std_key: String,
+    },
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_decision_batches(
+    rel_path: &str,
+    chunk: &SourceChunk,
+    state: &Value,
+    batches: Vec<Vec<BatchItem>>,
+    model: &Arc<dyn DecisionModel>,
+    cache: &EvalCache,
+    semaphore: &Arc<Semaphore>,
+    tracker: &Arc<ProgressTracker>,
+) -> Result<Vec<(String, Assessment)>> {
+    if batches.is_empty() {
+        return Ok(Vec::new());
+    }
+    let model_id = model.model_id();
+    let futs = batches.into_iter().map(|batch| {
+        let model = Arc::clone(model);
+        let sem = Arc::clone(semaphore);
+        let state_clone = state.clone();
+        let tracker = Arc::clone(tracker);
+        async move {
+            let _permit = sem
+                .acquire_owned()
+                .await
+                .map_err(|err| ArbitraError::Model(format!("semaphore closed: {err}")))?;
+            let (active_guard, active_batches) = ActiveBatchGuard::acquire(&tracker.active_batches);
+            if let Some(observer) = &tracker.observer {
+                observer.on_event(ProgressEvent::BatchStarted {
+                    file: rel_path.to_owned(),
+                    review_start: chunk.review_start,
+                    review_end: chunk.review_end,
+                    trait_count: batch.len(),
+                    active_batches,
+                    completed_batches: tracker.completed_batches.load(Ordering::Acquire),
+                    total_batches: tracker.total_batches.load(Ordering::Acquire),
+                    completed_assessments: tracker.completed_assessments.load(Ordering::Acquire),
+                    total_assessments: tracker.total_assessments,
+                    total_findings: tracker.total_findings.load(Ordering::Acquire),
+                    total_elapsed_ms: tracker.elapsed_ms(),
+                });
+            }
+
+            let batch_started = Instant::now();
+            let mut questions = BTreeMap::new();
+            for (trait_doc, _, question) in &batch {
+                questions.insert(trait_doc.name.clone(), question.clone());
+            }
+            let answers = model.decide(&state_clone, &questions).await?;
+
+            let mut resolved = Vec::with_capacity(batch.len());
+            let mut trait_names = Vec::with_capacity(batch.len());
+            let mut findings_in_batch = 0;
+            let mut violations_in_batch = 0;
+            for (trait_doc, cache_key, _) in batch {
+                let ans = answers.get(&trait_doc.name).ok_or_else(|| {
+                    ArbitraError::Model(format!(
+                        "missing decision answer for trait '{}'",
+                        trait_doc.name
+                    ))
+                })?;
+                let assessment = answer_to_assessment(ans, chunk)?;
+                cache.put(&cache_key, model_id, &assessment)?;
+                let (f, v) = assessment_finding_counts(&assessment);
+                findings_in_batch += f;
+                violations_in_batch += v;
+                trait_names.push(trait_doc.name.clone());
+                resolved.push((trait_doc.name, assessment));
+            }
+
+            let active_after = active_guard.release();
+            let batch_index = tracker.completed_batches.fetch_add(1, Ordering::AcqRel) + 1;
+            let completed_assessments = tracker
+                .completed_assessments
+                .fetch_add(resolved.len(), Ordering::AcqRel)
+                + resolved.len();
+            let total_findings = tracker
+                .total_findings
+                .fetch_add(findings_in_batch, Ordering::AcqRel)
+                + findings_in_batch;
+            let total_violations = tracker
+                .total_violations
+                .fetch_add(violations_in_batch, Ordering::AcqRel)
+                + violations_in_batch;
+            if let Some(observer) = &tracker.observer {
+                observer.on_event(ProgressEvent::BatchCompleted(BatchProgress {
+                    file: rel_path.to_owned(),
+                    review_start: chunk.review_start,
+                    review_end: chunk.review_end,
+                    trait_names,
+                    batch_index,
+                    total_batches: tracker.total_batches.load(Ordering::Acquire),
+                    active_batches: active_after,
+                    completed_assessments,
+                    total_assessments: tracker.total_assessments,
+                    findings_in_batch,
+                    violations_in_batch,
+                    total_findings,
+                    total_violations,
+                    batch_elapsed_ms: u64::try_from(batch_started.elapsed().as_millis())
+                        .unwrap_or(u64::MAX),
+                    total_elapsed_ms: tracker.elapsed_ms(),
+                }));
+            }
+            Ok::<_, ArbitraError>(resolved)
+        }
+    });
+
+    let batch_results = try_join_all(futs).await?;
+    Ok(batch_results.into_iter().flatten().collect())
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_fast_batches(
+    rel_path: &str,
+    chunk: &SourceChunk,
+    state: &Value,
+    batches: Vec<Vec<FastBatchItem>>,
+    fast: &FastDecisionRuntime,
+    cache: &EvalCache,
+    semaphore: &Arc<Semaphore>,
+    tracker: &Arc<ProgressTracker>,
+) -> Result<Vec<FastOutcome>> {
+    if batches.is_empty() {
+        return Ok(Vec::new());
+    }
+    let fast_model_id = fast.model.model_id();
+    let verify_findings = fast.verify_findings;
+    let futs = batches.into_iter().map(|batch| {
+        let model = Arc::clone(&fast.model);
+        let sem = Arc::clone(semaphore);
+        let state_clone = state.clone();
+        let tracker = Arc::clone(tracker);
+        async move {
+            let _permit = sem
+                .acquire_owned()
+                .await
+                .map_err(|err| ArbitraError::Model(format!("semaphore closed: {err}")))?;
+            let (active_guard, active_batches) = ActiveBatchGuard::acquire(&tracker.active_batches);
+            if let Some(observer) = &tracker.observer {
+                observer.on_event(ProgressEvent::BatchStarted {
+                    file: rel_path.to_owned(),
+                    review_start: chunk.review_start,
+                    review_end: chunk.review_end,
+                    trait_count: batch.len(),
+                    active_batches,
+                    completed_batches: tracker.completed_batches.load(Ordering::Acquire),
+                    total_batches: tracker.total_batches.load(Ordering::Acquire),
+                    completed_assessments: tracker.completed_assessments.load(Ordering::Acquire),
+                    total_assessments: tracker.total_assessments,
+                    total_findings: tracker.total_findings.load(Ordering::Acquire),
+                    total_elapsed_ms: tracker.elapsed_ms(),
+                });
+            }
+
+            let batch_started = Instant::now();
+            let mut questions = BTreeMap::new();
+            for (trait_doc, _, _, question) in &batch {
+                questions.insert(trait_doc.name.clone(), question.clone());
+            }
+            let answers = model.decide(&state_clone, &questions).await?;
+
+            let mut outcomes = Vec::with_capacity(batch.len());
+            let mut trait_names = Vec::with_capacity(batch.len());
+            let mut completed_in_batch = 0;
+            let mut findings_in_batch = 0;
+            let mut violations_in_batch = 0;
+            for (trait_doc, fast_key, std_key, _) in batch {
+                let ans = answers.get(&trait_doc.name).ok_or_else(|| {
+                    ArbitraError::Model(format!(
+                        "missing decision answer for trait '{}'",
+                        trait_doc.name
+                    ))
+                })?;
+                let assessment = answer_to_assessment(ans, chunk)?;
+                cache.put(&fast_key, fast_model_id, &assessment)?;
+                trait_names.push(trait_doc.name.clone());
+                if verify_findings && assessment.requires_review() {
+                    outcomes.push(FastOutcome::Verify { trait_doc, std_key });
+                } else {
+                    let (f, v) = assessment_finding_counts(&assessment);
+                    completed_in_batch += 1;
+                    findings_in_batch += f;
+                    violations_in_batch += v;
+                    outcomes.push(FastOutcome::Final {
+                        trait_name: trait_doc.name,
+                        assessment,
+                    });
+                }
+            }
+
+            let active_after = active_guard.release();
+            let batch_index = tracker.completed_batches.fetch_add(1, Ordering::AcqRel) + 1;
+            let completed_assessments = tracker
+                .completed_assessments
+                .fetch_add(completed_in_batch, Ordering::AcqRel)
+                + completed_in_batch;
+            let total_findings = tracker
+                .total_findings
+                .fetch_add(findings_in_batch, Ordering::AcqRel)
+                + findings_in_batch;
+            let total_violations = tracker
+                .total_violations
+                .fetch_add(violations_in_batch, Ordering::AcqRel)
+                + violations_in_batch;
+            if let Some(observer) = &tracker.observer {
+                observer.on_event(ProgressEvent::BatchCompleted(BatchProgress {
+                    file: rel_path.to_owned(),
+                    review_start: chunk.review_start,
+                    review_end: chunk.review_end,
+                    trait_names,
+                    batch_index,
+                    total_batches: tracker.total_batches.load(Ordering::Acquire),
+                    active_batches: active_after,
+                    completed_assessments,
+                    total_assessments: tracker.total_assessments,
+                    findings_in_batch,
+                    violations_in_batch,
+                    total_findings,
+                    total_violations,
+                    batch_elapsed_ms: u64::try_from(batch_started.elapsed().as_millis())
+                        .unwrap_or(u64::MAX),
+                    total_elapsed_ms: tracker.elapsed_ms(),
+                }));
+            }
+            Ok::<_, ArbitraError>(outcomes)
+        }
+    });
+
+    let batch_results = try_join_all(futs).await?;
+    Ok(batch_results.into_iter().flatten().collect())
+}
+
 async fn execute_prepared_chunk(
     rel_path: &str,
     prepared: PreparedChunk,
     ctx: &CheckContext<'_>,
     semaphore: &Arc<Semaphore>,
+    fast_semaphore: Option<&Arc<Semaphore>>,
     tracker: &Arc<ProgressTracker>,
 ) -> Result<(SourceChunk, ChunkEvaluation)> {
     let PreparedChunk {
         chunk,
         cached_assessments,
-        cache_hits,
+        mut cache_hits,
         state,
+        base_bytes,
         batches,
+        fast_batches,
     } = prepared;
-    let model_id = ctx.decision_model.model_id();
     let mut assessments = cached_assessments;
-    let model_calls = batches.len();
+    let mut model_calls = batches.len() + fast_batches.len();
 
     if let Some(state) = state {
-        let chunk_ref = &chunk;
-        let futs = batches.into_iter().map(|batch| {
-            let model = Arc::clone(&ctx.decision_model);
-            let sem = Arc::clone(semaphore);
-            let state_clone = state.clone();
-            let tracker = Arc::clone(tracker);
-            async move {
-                let _permit = sem
-                    .acquire_owned()
-                    .await
-                    .map_err(|err| ArbitraError::Model(format!("semaphore closed: {err}")))?;
-                let (active_guard, active_batches) =
-                    ActiveBatchGuard::acquire(&tracker.active_batches);
-                if let Some(observer) = &tracker.observer {
-                    observer.on_event(ProgressEvent::BatchStarted {
-                        file: rel_path.to_owned(),
-                        review_start: chunk_ref.review_start,
-                        review_end: chunk_ref.review_end,
-                        trait_count: batch.len(),
-                        active_batches,
-                        completed_batches: tracker.completed_batches.load(Ordering::Acquire),
-                        total_batches: tracker.total_batches,
-                        completed_assessments: tracker
-                            .completed_assessments
-                            .load(Ordering::Acquire),
-                        total_assessments: tracker.total_assessments,
-                        total_findings: tracker.total_findings.load(Ordering::Acquire),
-                        total_elapsed_ms: tracker.elapsed_ms(),
-                    });
-                }
-
-                let batch_started = Instant::now();
-                let mut questions = BTreeMap::new();
-                for (trait_doc, _, question) in &batch {
-                    questions.insert(trait_doc.name.clone(), question.clone());
-                }
-                let answers = model.decide(&state_clone, &questions).await?;
-
-                let mut resolved = Vec::with_capacity(batch.len());
-                let mut trait_names = Vec::with_capacity(batch.len());
-                let mut findings_in_batch = 0;
-                let mut violations_in_batch = 0;
-                for (trait_doc, cache_key, _) in batch {
-                    let ans = answers.get(&trait_doc.name).ok_or_else(|| {
-                        ArbitraError::Model(format!(
-                            "missing decision answer for trait '{}'",
-                            trait_doc.name
-                        ))
-                    })?;
-                    let assessment = answer_to_assessment(ans, chunk_ref)?;
-                    ctx.cache.put(&cache_key, model_id, &assessment)?;
-                    let (f, v) = assessment_finding_counts(&assessment);
-                    findings_in_batch += f;
-                    violations_in_batch += v;
-                    trait_names.push(trait_doc.name.clone());
-                    resolved.push((trait_doc.name, assessment));
-                }
-
-                let active_after = active_guard.release();
-                let batch_index = tracker.completed_batches.fetch_add(1, Ordering::AcqRel) + 1;
-                let completed_assessments = tracker
-                    .completed_assessments
-                    .fetch_add(resolved.len(), Ordering::AcqRel)
-                    + resolved.len();
-                let total_findings = tracker
-                    .total_findings
-                    .fetch_add(findings_in_batch, Ordering::AcqRel)
-                    + findings_in_batch;
-                let total_violations = tracker
-                    .total_violations
-                    .fetch_add(violations_in_batch, Ordering::AcqRel)
-                    + violations_in_batch;
-                if let Some(observer) = &tracker.observer {
-                    observer.on_event(ProgressEvent::BatchCompleted(BatchProgress {
-                        file: rel_path.to_owned(),
-                        review_start: chunk_ref.review_start,
-                        review_end: chunk_ref.review_end,
-                        trait_names,
-                        batch_index,
-                        total_batches: tracker.total_batches,
-                        active_batches: active_after,
-                        completed_assessments,
-                        total_assessments: tracker.total_assessments,
-                        findings_in_batch,
-                        violations_in_batch,
-                        total_findings,
-                        total_violations,
-                        batch_elapsed_ms: u64::try_from(batch_started.elapsed().as_millis())
-                            .unwrap_or(u64::MAX),
-                        total_elapsed_ms: tracker.elapsed_ms(),
-                    }));
-                }
-                Ok::<_, ArbitraError>(resolved)
+        let std_fut = run_decision_batches(
+            rel_path,
+            &chunk,
+            &state,
+            batches,
+            &ctx.decision_model,
+            ctx.cache,
+            semaphore,
+            tracker,
+        );
+        let fast_fut = async {
+            if fast_batches.is_empty() {
+                return Ok(Vec::new());
             }
-        });
+            let fast = ctx
+                .fast_decision_model
+                .as_ref()
+                .expect("fast_batches only populated when fast_decision_model is set");
+            let sem = fast_semaphore.unwrap_or(semaphore);
+            run_fast_batches(
+                rel_path,
+                &chunk,
+                &state,
+                fast_batches,
+                fast,
+                ctx.cache,
+                sem,
+                tracker,
+            )
+            .await
+        };
 
-        let batch_results = try_join_all(futs).await?;
-        for resolved in batch_results {
-            for (trait_name, assessment) in resolved {
+        let (std_resolved, fast_outcomes) = tokio::try_join!(std_fut, fast_fut)?;
+        for (trait_name, assessment) in std_resolved {
+            assessments.insert(trait_name, (assessment, false));
+        }
+
+        let mut verify_uncached: Vec<(TraitDoc, String)> = Vec::new();
+        for outcome in fast_outcomes {
+            match outcome {
+                FastOutcome::Final {
+                    trait_name,
+                    assessment,
+                } => {
+                    assessments.insert(trait_name, (assessment, false));
+                }
+                FastOutcome::Verify { trait_doc, std_key } => {
+                    if let Some(std_cached) = ctx.cache.get(&std_key)? {
+                        cache_hits += 1;
+                        let (f, v) = assessment_finding_counts(&std_cached);
+                        tracker.completed_assessments.fetch_add(1, Ordering::AcqRel);
+                        tracker.total_findings.fetch_add(f, Ordering::AcqRel);
+                        tracker.total_violations.fetch_add(v, Ordering::AcqRel);
+                        assessments.insert(trait_doc.name, (std_cached, true));
+                    } else {
+                        verify_uncached.push((trait_doc, std_key));
+                    }
+                }
+            }
+        }
+
+        if !verify_uncached.is_empty() {
+            let verify_batches = build_batches(
+                &verify_uncached,
+                base_bytes,
+                ctx.execution.max_traits_per_batch,
+                ctx.execution.max_batch_bytes,
+            )?;
+            model_calls += verify_batches.len();
+            tracker
+                .total_batches
+                .fetch_add(verify_batches.len(), Ordering::AcqRel);
+            let verified = run_decision_batches(
+                rel_path,
+                &chunk,
+                &state,
+                verify_batches,
+                &ctx.decision_model,
+                ctx.cache,
+                semaphore,
+                tracker,
+            )
+            .await?;
+            for (trait_name, assessment) in verified {
                 assessments.insert(trait_name, (assessment, false));
             }
         }
@@ -1354,6 +1677,7 @@ fn deduplicate_chunk_reports(chunk_reports: &mut Vec<ChunkReport>) {
 }
 
 type BatchItem = (TraitDoc, String, DecisionQuestion);
+type FastBatchItem = (TraitDoc, String, String, DecisionQuestion);
 
 fn question_size(name: &str, question: &DecisionQuestion) -> usize {
     question.instructions.len()
@@ -1407,8 +1731,56 @@ fn build_batches(
     Ok(batches)
 }
 
+fn build_fast_batches(
+    uncached: &[(TraitDoc, String, String)],
+    base_bytes: usize,
+    max_per_batch: usize,
+    max_batch_bytes: usize,
+) -> Result<Vec<Vec<FastBatchItem>>> {
+    let mut batches: Vec<Vec<FastBatchItem>> = Vec::new();
+    let mut current: Vec<FastBatchItem> = Vec::new();
+    let mut current_bytes = base_bytes;
+
+    for (trait_doc, fast_key, std_key) in uncached {
+        let question = build_evaluation_question(trait_doc)?;
+        let q_bytes = question_size(&trait_doc.name, &question);
+
+        if base_bytes + q_bytes > max_batch_bytes {
+            return Err(ArbitraError::AssessmentTooLarge {
+                trait_name: trait_doc.name.clone(),
+                bytes: base_bytes + q_bytes,
+                max_bytes: max_batch_bytes,
+            });
+        }
+
+        if !current.is_empty()
+            && (current.len() >= max_per_batch || current_bytes + q_bytes > max_batch_bytes)
+        {
+            batches.push(current);
+            current = Vec::new();
+            current_bytes = base_bytes;
+        }
+
+        current_bytes += q_bytes;
+        current.push((
+            trait_doc.clone(),
+            fast_key.clone(),
+            std_key.clone(),
+            question,
+        ));
+    }
+
+    if !current.is_empty() {
+        batches.push(current);
+    }
+
+    Ok(batches)
+}
+
 fn build_evaluation_question(trait_doc: &TraitDoc) -> Result<DecisionQuestion> {
-    let trait_json = serde_json::to_string(trait_doc)?;
+    let mut prompt_doc = trait_doc.clone();
+    prompt_doc.tier = None;
+    let trait_json = serde_json::to_string(&prompt_doc)?;
     let instructions = format!(
         "Assess state.source.text against this trait independently.\n\
          {trait_json}\n\
@@ -1669,6 +2041,7 @@ mod tests {
                     applicability: None,
                     purpose: "Consistent Python usage.".into(),
                     paths: None,
+                    tier: None,
                     context: None,
                 };
                 (doc, String::new())
@@ -1787,6 +2160,7 @@ mod tests {
                     "fallback();".into(),
                 ],
             }),
+            fast_decision_model: None,
         };
         let source = "if (ok) {\n  now();\n} else {\n  now();\n}\nfallback();";
         fs::write(dir.path().join("clock.ts"), source).unwrap();
@@ -1851,6 +2225,7 @@ mod tests {
             store: &store,
             cache: &cache,
             decision_model: mock.clone(),
+            fast_decision_model: None,
         };
         let params: CheckParams =
             serde_json::from_value(json!({"include":["example.ts"]})).unwrap();
@@ -1931,6 +2306,7 @@ mod tests {
             applicability: None,
             purpose: "Keep union narrowing type-safe.".to_string(),
             paths: Some(vec!["src/**/*.ts".to_string()]),
+            tier: None,
             context: None,
         };
         fs::write(
@@ -1972,6 +2348,7 @@ mod tests {
             store: &store,
             cache: &cache,
             decision_model: mock.clone(),
+            fast_decision_model: None,
         };
 
         let params = CheckParams {
@@ -2112,6 +2489,7 @@ mod tests {
             applicability: Some("TypeScript files.".to_string()),
             purpose: "Use typed guards.".to_string(),
             paths: Some(vec!["src/**/*.ts".to_string()]),
+            tier: None,
             context: None,
         };
         fs::write(
@@ -2143,6 +2521,7 @@ mod tests {
             store: &store,
             cache: &cache,
             decision_model: mock,
+            fast_decision_model: None,
         };
         let params = CheckParams {
             include: vec!["src/**/*.ts".to_string()],
@@ -2218,6 +2597,7 @@ mod tests {
             applicability: Some("TypeScript files.".to_string()),
             purpose: "Use typed guards.".to_string(),
             paths: Some(vec!["src/**/*.ts".to_string()]),
+            tier: None,
             context: None,
         };
         fs::write(
@@ -2250,6 +2630,7 @@ mod tests {
             store: &store,
             cache: &cache,
             model_id: mock.model_id(),
+            fast_model: None,
         };
         let all_params = CheckParams {
             include: vec!["src/**/*.ts".to_string()],
@@ -2281,6 +2662,7 @@ mod tests {
             store: &store,
             cache: &cache,
             decision_model: mock.clone(),
+            fast_decision_model: None,
         };
         let only_bad = CheckParams {
             include: vec!["src/bad.ts".to_string()],
@@ -2313,5 +2695,442 @@ mod tests {
         assert_eq!(full.violation_count(), 1);
         assert!(!full.format_human(dir.path()).contains("pending"));
         assert!(json!(full)["summary"].get("pendingAssessments").is_none());
+    }
+
+    struct RecordingMockDecision {
+        id: &'static str,
+        calls: AtomicUsize,
+        seen: std::sync::Mutex<Vec<(String, Vec<String>)>>,
+        violate_patterns: Vec<String>,
+        emit_details: bool,
+    }
+
+    #[async_trait]
+    impl DecisionModel for RecordingMockDecision {
+        fn model_id(&self) -> &str {
+            self.id
+        }
+
+        async fn decide(
+            &self,
+            state: &Value,
+            questions: &BTreeMap<String, DecisionQuestion>,
+        ) -> Result<BTreeMap<String, DecisionAnswer>> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            let path = state
+                .pointer("/source/location/path")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
+            let text = state
+                .pointer("/source/text")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let keys: Vec<String> = questions.keys().cloned().collect();
+            self.seen.lock().unwrap().push((path, keys));
+            // Routing metadata (`tier`) must never be leaked into the prompt JSON.
+            for question in questions.values() {
+                assert!(!question.instructions.contains("\"tier\""));
+            }
+
+            let mut out = BTreeMap::new();
+            for key in questions.keys() {
+                let matched = self.violate_patterns.iter().find(|pat| text.contains(*pat));
+                let is_violation = matched.is_some();
+                let mut probs = BTreeMap::new();
+                probs.insert("compliant".into(), if is_violation { 0.05 } else { 0.95 });
+                probs.insert("violation".into(), if is_violation { 0.95 } else { 0.05 });
+                probs.insert("not-applicable".into(), 0.0);
+                probs.insert("inconclusive".into(), 0.0);
+                out.insert(
+                    key.clone(),
+                    DecisionAnswer {
+                        choice: if is_violation {
+                            "violation".into()
+                        } else {
+                            "compliant".into()
+                        },
+                        probabilities: probs,
+                        rationale: (is_violation && self.emit_details)
+                            .then(|| format!("Verified {key} breach.")),
+                        evidence: (is_violation && self.emit_details).then(|| {
+                            matched
+                                .expect("matched pattern present on violation")
+                                .clone()
+                        }),
+                        additional_evidence: Vec::new(),
+                        suggestion: (is_violation && self.emit_details)
+                            .then(|| "Use injected config.".into()),
+                    },
+                );
+            }
+            Ok(out)
+        }
+    }
+
+    #[tokio::test]
+    async fn fast_tier_routes_atomic_traits_and_verifies_findings_with_decision_model() {
+        use std::sync::Mutex;
+
+        use crate::trait_doc::TraitTier;
+
+        struct RecordingProgress(Mutex<Vec<ProgressEvent>>);
+
+        impl CheckProgress for RecordingProgress {
+            fn on_event(&self, event: ProgressEvent) {
+                self.0.lock().unwrap().push(event);
+            }
+        }
+
+        let dir = TempDir::new().unwrap();
+        let traits_dir = dir.path().join(".agents/traits");
+        fs::create_dir_all(&traits_dir).unwrap();
+        fs::create_dir_all(dir.path().join("src")).unwrap();
+
+        let fast_trait = TraitDoc {
+            name: "no-process-env".into(),
+            subject: "Direct environment reads".into(),
+            requirement: "Do not read process.env directly.".into(),
+            applicability: None,
+            purpose: "Centralize configuration.".into(),
+            paths: Some(vec!["src/**/*.ts".into()]),
+            tier: Some(TraitTier::Fast),
+            context: None,
+        };
+        let std_trait = TraitDoc {
+            name: "arch-boundary".into(),
+            subject: "Architectural boundaries".into(),
+            requirement: "Respect module boundaries.".into(),
+            applicability: None,
+            purpose: "Keep domain isolated.".into(),
+            paths: Some(vec!["src/**/*.ts".into()]),
+            tier: None,
+            context: None,
+        };
+        fs::write(
+            traits_dir.join("no-process-env.md"),
+            fast_trait.to_markdown().unwrap(),
+        )
+        .unwrap();
+        fs::write(
+            traits_dir.join("arch-boundary.md"),
+            std_trait.to_markdown().unwrap(),
+        )
+        .unwrap();
+
+        fs::write(dir.path().join("src/good.ts"), "export const ok = 1;\n").unwrap();
+        fs::write(
+            dir.path().join("src/bad.ts"),
+            "export const token = process.env.API_KEY;\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.path().join("src/false-positive.ts"),
+            "// process.env mentioned only in comment\nexport const safe = 'ok';\n",
+        )
+        .unwrap();
+
+        let store = TraitStore::new(vec![traits_dir]).unwrap();
+        let cache = EvalCache::in_memory().unwrap();
+        let exec = ExecutionConfig::default();
+
+        // Fast classifier flags both real `process.env.API_KEY` and comment mention, with NO quotes/rationale.
+        let fast_mock = Arc::new(RecordingMockDecision {
+            id: "fast-jev-v1",
+            calls: AtomicUsize::new(0),
+            seen: Mutex::new(Vec::new()),
+            violate_patterns: vec!["process.env".into()],
+            emit_details: false,
+        });
+        // Decision model verifies only actual `process.env.API_KEY` and returns rich verified evidence.
+        let std_mock = Arc::new(RecordingMockDecision {
+            id: "std-codex-v1",
+            calls: AtomicUsize::new(0),
+            seen: Mutex::new(Vec::new()),
+            violate_patterns: vec!["process.env.API_KEY".into()],
+            emit_details: true,
+        });
+
+        let ctx = CheckContext {
+            project_root: dir.path(),
+            cwd: dir.path(),
+            excludes: &[],
+            exclude_gitignored: false,
+            execution: &exec,
+            store: &store,
+            cache: &cache,
+            decision_model: std_mock.clone(),
+            fast_decision_model: Some(FastDecisionRuntime {
+                model: fast_mock.clone(),
+                concurrency: 4,
+                verify_findings: true,
+            }),
+        };
+        let params = CheckParams {
+            include: vec!["src/**/*.ts".into()],
+            diff_base: None,
+            staged: false,
+            circumstances: None,
+            trait_names: None,
+            project_root: None,
+        };
+
+        let progress = Arc::new(RecordingProgress(Mutex::new(Vec::new())));
+        let report1 = check_traits_with_progress(&ctx, &params, Some(progress.clone()))
+            .await
+            .unwrap();
+
+        // 3 files * 2 traits = 6 assessments.
+        assert_eq!(report1.summary.assessments, 6);
+        assert_eq!(report1.summary.cache_hits, 0);
+        // Only bad.ts has findings (both traits match `process.env.API_KEY` in std_mock; false-positive cleared).
+        assert_eq!(report1.files.len(), 1);
+        assert!(Path::new(&report1.files[0].path).ends_with("src/bad.ts"));
+        let bad_findings = &report1.files[0].chunks[0].findings;
+        assert_eq!(bad_findings.len(), 2);
+        let fast_verified = bad_findings
+            .iter()
+            .find(|f| f.trait_name == "no-process-env")
+            .unwrap();
+        assert_eq!(
+            fast_verified.assessment.rationale.as_deref(),
+            Some("Verified no-process-env breach.")
+        );
+        assert_eq!(
+            fast_verified.assessment.suggestion.as_deref(),
+            Some("Use injected config.")
+        );
+        assert!(matches!(
+            &fast_verified.assessment.evidence,
+            Evidence::Verified {
+                quote,
+                start_line: 1,
+                end_line: 1,
+            } if quote == "process.env.API_KEY"
+        ));
+
+        // Fast model ran 3 calls (1 per file, ONLY `no-process-env`).
+        assert_eq!(fast_mock.calls.load(Ordering::SeqCst), 3);
+        {
+            let fast_seen = fast_mock.seen.lock().unwrap();
+            assert!(
+                fast_seen
+                    .iter()
+                    .all(|(_, traits)| traits == &vec!["no-process-env".to_string()])
+            );
+        }
+        // Standard model ran 3 initial calls (`arch-boundary` on all 3 files) + 2 verification calls
+        // (`no-process-env` on bad.ts and false-positive.ts; NEVER on good.ts!).
+        assert_eq!(std_mock.calls.load(Ordering::SeqCst), 5);
+        assert_eq!(report1.summary.model_calls, 8);
+        {
+            let std_seen = std_mock.seen.lock().unwrap();
+            assert!(
+                !std_seen.iter().any(|(path, traits)| {
+                    path.ends_with("good.ts") && traits.iter().any(|t| t == "no-process-env")
+                }),
+                "good.ts fast trait must not be sent to decision_model"
+            );
+        }
+        {
+            let events = progress.0.lock().unwrap();
+            assert!(matches!(
+                events.first(),
+                Some(ProgressEvent::Planned(plan))
+                    if plan.fast_batches == 3
+                        && plan.total_batches == 6
+                        && plan.fast_model_id.as_deref() == Some("fast-jev-v1")
+            ));
+            let last_batch = events
+                .iter()
+                .rev()
+                .find_map(|e| match e {
+                    ProgressEvent::BatchCompleted(b) => Some(b),
+                    _ => None,
+                })
+                .unwrap();
+            assert_eq!(last_batch.batch_index, 8);
+            assert_eq!(last_batch.total_batches, 8);
+            assert_eq!(last_batch.completed_assessments, 6);
+            assert_eq!(last_batch.total_assessments, 6);
+        }
+
+        // Second run must be 100% cache hit (0 calls to either model, including cleared false positive!).
+        let report2 = check_traits(&ctx, &params).await.unwrap();
+        assert_eq!(report2.summary.assessments, 6);
+        assert_eq!(report2.summary.cache_hits, 6);
+        assert_eq!(report2.summary.model_calls, 0);
+        assert_eq!(report2.violation_count(), 2);
+        assert_eq!(fast_mock.calls.load(Ordering::SeqCst), 3);
+        assert_eq!(std_mock.calls.load(Ordering::SeqCst), 5);
+
+        // Offline report_cached with FastReportModel matches identically with 0 pending.
+        let report_ctx = ReportContext {
+            project_root: dir.path(),
+            cwd: dir.path(),
+            excludes: &[],
+            exclude_gitignored: false,
+            execution: &exec,
+            store: &store,
+            cache: &cache,
+            model_id: std_mock.model_id(),
+            fast_model: Some(FastReportModel {
+                model_id: fast_mock.model_id(),
+                verify_findings: true,
+            }),
+        };
+        let offline = report_cached(&report_ctx, &params).unwrap();
+        assert_eq!(offline.summary.assessments, 6);
+        assert_eq!(offline.summary.cache_hits, 6);
+        assert_eq!(offline.summary.pending_assessments, 0);
+        assert_eq!(offline.violation_count(), 2);
+    }
+
+    #[tokio::test]
+    async fn fast_tier_without_verification_and_without_fast_model_fallback() {
+        use std::sync::Mutex;
+
+        use crate::trait_doc::TraitTier;
+
+        let dir = TempDir::new().unwrap();
+        let traits_dir = dir.path().join(".agents/traits");
+        fs::create_dir_all(&traits_dir).unwrap();
+        fs::create_dir_all(dir.path().join("src")).unwrap();
+
+        let fast_trait = TraitDoc {
+            name: "no-process-env".into(),
+            subject: "Direct environment reads".into(),
+            requirement: "Do not read process.env directly.".into(),
+            applicability: None,
+            purpose: "Centralize configuration.".into(),
+            paths: Some(vec!["src/**/*.ts".into()]),
+            tier: Some(TraitTier::Fast),
+            context: None,
+        };
+        fs::write(
+            traits_dir.join("no-process-env.md"),
+            fast_trait.to_markdown().unwrap(),
+        )
+        .unwrap();
+        fs::write(
+            dir.path().join("src/bad.ts"),
+            "export const token = process.env.API_KEY;\n",
+        )
+        .unwrap();
+
+        let store = TraitStore::new(vec![traits_dir]).unwrap();
+        let exec = ExecutionConfig::default();
+        let params = CheckParams {
+            include: vec!["src/bad.ts".into()],
+            diff_base: None,
+            staged: false,
+            circumstances: None,
+            trait_names: None,
+            project_root: None,
+        };
+
+        // Mode A: verify_findings = false returns fast classifier assessment directly (0 std calls).
+        let fast_cache = EvalCache::in_memory().unwrap();
+        let fast_mock = Arc::new(RecordingMockDecision {
+            id: "fast-jev-v1",
+            calls: AtomicUsize::new(0),
+            seen: Mutex::new(Vec::new()),
+            violate_patterns: vec!["process.env".into()],
+            emit_details: false,
+        });
+        let std_mock = Arc::new(RecordingMockDecision {
+            id: "std-codex-v1",
+            calls: AtomicUsize::new(0),
+            seen: Mutex::new(Vec::new()),
+            violate_patterns: vec!["process.env".into()],
+            emit_details: true,
+        });
+        let unverified_ctx = CheckContext {
+            project_root: dir.path(),
+            cwd: dir.path(),
+            excludes: &[],
+            exclude_gitignored: false,
+            execution: &exec,
+            store: &store,
+            cache: &fast_cache,
+            decision_model: std_mock.clone(),
+            fast_decision_model: Some(FastDecisionRuntime {
+                model: fast_mock.clone(),
+                concurrency: 4,
+                verify_findings: false,
+            }),
+        };
+        let r1 = check_traits(&unverified_ctx, &params).await.unwrap();
+        assert_eq!(r1.violation_count(), 1);
+        assert_eq!(fast_mock.calls.load(Ordering::SeqCst), 1);
+        assert_eq!(std_mock.calls.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            r1.files[0].chunks[0].findings[0].assessment.evidence,
+            Evidence::Unavailable
+        );
+
+        let unverified_report = report_cached(
+            &ReportContext {
+                project_root: dir.path(),
+                cwd: dir.path(),
+                excludes: &[],
+                exclude_gitignored: false,
+                execution: &exec,
+                store: &store,
+                cache: &fast_cache,
+                model_id: std_mock.model_id(),
+                fast_model: Some(FastReportModel {
+                    model_id: fast_mock.model_id(),
+                    verify_findings: false,
+                }),
+            },
+            &params,
+        )
+        .unwrap();
+        assert_eq!(unverified_report.violation_count(), 1);
+        assert_eq!(unverified_report.summary.pending_assessments, 0);
+
+        // Mode B: fast_decision_model = None falls back transparently to decision_model,
+        // and report_cached still finds those cached assessments even if fast_model is configured.
+        let fallback_cache = EvalCache::in_memory().unwrap();
+        let fallback_ctx = CheckContext {
+            project_root: dir.path(),
+            cwd: dir.path(),
+            excludes: &[],
+            exclude_gitignored: false,
+            execution: &exec,
+            store: &store,
+            cache: &fallback_cache,
+            decision_model: std_mock.clone(),
+            fast_decision_model: None,
+        };
+        let r2 = check_traits(&fallback_ctx, &params).await.unwrap();
+        assert_eq!(r2.violation_count(), 1);
+        assert_eq!(std_mock.calls.load(Ordering::SeqCst), 1);
+        assert!(matches!(
+            r2.files[0].chunks[0].findings[0].assessment.evidence,
+            Evidence::Verified { start_line: 1, .. }
+        ));
+
+        let fallback_offline = report_cached(
+            &ReportContext {
+                project_root: dir.path(),
+                cwd: dir.path(),
+                excludes: &[],
+                exclude_gitignored: false,
+                execution: &exec,
+                store: &store,
+                cache: &fallback_cache,
+                model_id: std_mock.model_id(),
+                fast_model: Some(FastReportModel {
+                    model_id: fast_mock.model_id(),
+                    verify_findings: true,
+                }),
+            },
+            &params,
+        )
+        .unwrap();
+        assert_eq!(fallback_offline.violation_count(), 1);
+        assert_eq!(fallback_offline.summary.pending_assessments, 0);
     }
 }

@@ -72,6 +72,15 @@ provider = "codex"
 # [language_model]
 # provider = "codex"
 
+# --- Example: Two-stage fast tier — route `tier: fast` atomic traits to Jev, verify findings with Codex ---
+# [fast_decision_model]
+# enabled = true
+# provider = "openrouter-decisions"
+# model = "~typesafe/jev-latest"
+# api_key_env = "OPENROUTER_API_KEY"
+# concurrency = 16
+# verify_findings = true
+
 # --- Example: Local Ollama or Corporate OpenAI-compatible Gateway ---
 # [decision_model]
 # provider = "openai-compatible"

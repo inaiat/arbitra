@@ -1105,6 +1105,7 @@ mod tests {
                 applicability: None,
                 purpose: "Prevent XSS.".into(),
                 paths: None,
+                tier: None,
                 context: None,
             }],
             files: vec![FileReport {

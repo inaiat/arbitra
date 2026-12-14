@@ -21,7 +21,10 @@ use crate::engine::evaluate::{CheckContext, CheckParams, check_traits};
 use crate::error::{ArbitraError, Result};
 use crate::files::ensure_includes_within_root;
 use crate::model::cli::NESTED_ENV_VAR;
-use crate::model::{DecisionModel, LanguageModel, build_decision_model, build_language_model};
+use crate::model::{
+    DecisionModel, FastDecisionRuntime, LanguageModel, build_decision_model,
+    build_fast_decision_model, build_language_model,
+};
 use crate::store::TraitStore;
 
 const SUPPORTED_PROTOCOL_VERSIONS: &[&str] =
@@ -47,6 +50,7 @@ pub struct McpRuntime {
     pub pending_approval: Mutex<HashMap<String, PendingApproval>>,
     pub cache: EvalCache,
     pub decision_model: Arc<dyn DecisionModel>,
+    pub fast_decision_model: Option<FastDecisionRuntime>,
     pub language_model: Arc<dyn LanguageModel>,
 }
 
@@ -158,6 +162,7 @@ fn init_runtime(start_dir: &Path, loaded: LoadedConfig) -> Result<McpRuntime> {
     )?;
     let cache = EvalCache::open(&loaded.resolved_cache_path())?;
     let decision_model = build_decision_model(&loaded)?;
+    let fast_decision_model = build_fast_decision_model(&loaded)?;
     let language_model = build_language_model(&loaded)?;
 
     let canon_start = std::fs::canonicalize(start_dir).unwrap_or_else(|_| start_dir.to_path_buf());
@@ -174,6 +179,7 @@ fn init_runtime(start_dir: &Path, loaded: LoadedConfig) -> Result<McpRuntime> {
         pending_approval: Mutex::default(),
         cache,
         decision_model,
+        fast_decision_model,
         language_model,
     })
 }
@@ -765,6 +771,7 @@ async fn handle_tool_call(
                 store: &runtime.store,
                 cache: &runtime.cache,
                 decision_model: Arc::clone(&runtime.decision_model),
+                fast_decision_model: runtime.fast_decision_model.clone(),
             };
             match check_traits(&ctx, &check_params).await {
                 Ok(report) => tool_ok(&report),
@@ -868,6 +875,7 @@ mod tests {
             pending_approval: Mutex::default(),
             cache: EvalCache::in_memory().unwrap(),
             decision_model: Arc::new(DummyDecision),
+            fast_decision_model: None,
             language_model: Arc::new(DummyLang),
         }));
         (state, store)
@@ -952,6 +960,7 @@ mod tests {
             pending_approval: Mutex::default(),
             cache: EvalCache::in_memory().unwrap(),
             decision_model: Arc::new(DummyDecision),
+            fast_decision_model: None,
             language_model: Arc::new(DummyLang),
         }));
 
@@ -1099,6 +1108,7 @@ mod tests {
             pending_approval: Mutex::default(),
             cache: EvalCache::in_memory().unwrap(),
             decision_model: Arc::new(DummyDecision),
+            fast_decision_model: None,
             language_model: Arc::new(DummyLang),
         }));
         let ok_req = format!(

@@ -36,9 +36,10 @@ Use `check_traits` after generating or editing source files and before committin
 
 ## CLI Reference
 
-- `arbitra init` — initialize `arbitra.toml`, `.agents/traits/`, and `.agents/skills/arbitra/SKILL.md`
-- `arbitra validate` — validate `arbitra.toml`, endpoint allowlists, and stored traits
-- `arbitra check <paths/globs>` / `arbitra check --diff` / `arbitra check --staged` — evaluate code
-- `arbitra list` — list stored traits across configured layers
+- `arbitra init` — initialize `arbitra.toml`, `.agents/traits/`, `.arbitra/.gitignore`, and `.agents/skills/arbitra/SKILL.md`
+- `arbitra validate` — validate `arbitra.toml` (including optional `[fast_decision_model]`), endpoint allowlists, and stored traits
+- `arbitra check <paths/globs>` / `arbitra check --diff` / `arbitra check --staged` — evaluate code (`--format human|json|sarif|html`, `-o <path>`)
+- `arbitra report` — render the current report offline from cached SQLite assessments (`--format human|json|sarif|html`, `-o <path>`)
+- `arbitra list` — list stored traits across configured layers (tagging `tier: fast` traits)
 - `arbitra history` — inspect local review summaries and decisions
 - `arbitra cache clear` — clear cached assessments

@@ -34,13 +34,14 @@ By default (`exclude_gitignored = true`), untracked files matched by `.gitignore
 
 ## Output formats & GitHub Code Scanning (SARIF)
 
-Arbitra supports three output formats via `--format`:
+Arbitra supports four output formats via `--format` (write to a file with `-o, --output <PATH>`):
 
-| Format  | Best for                                                                                   |
-| ------- | ------------------------------------------------------------------------------------------ |
-| `human` | Local terminal reviews with line spans, quoted evidence, rationales, and suggested changes |
-| `json`  | Scripts, custom CI gates, and agent pipelines (`summary`, `traits`, `files`)               |
-| `sarif` | SARIF 2.1.0 for GitHub Code Scanning and IDE problem views                                 |
+| Format  | Best for                                                                                           |
+| ------- | -------------------------------------------------------------------------------------------------- |
+| `human` | Local terminal reviews with clickable `path:line` links, quoted evidence, rationales & suggestions |
+| `json`  | Scripts, custom CI gates, and agent pipelines (`summary`, `traits`, `files`)                       |
+| `sarif` | SARIF 2.1.0 for GitHub Code Scanning and IDE problem views                                         |
+| `html`  | Self-contained interactive HTML report with severity/trait filters and copyable `path:line` links  |
 
 In SARIF output:
 
@@ -92,6 +93,9 @@ jobs:
 Every chunk assessment is cached in `.arbitra/cache.sqlite` (configurable via `execution.cache_path`), keeping `.agents/traits/` dedicated exclusively to version-controlled Markdown traits.
 
 ```sh
+# Render an offline HTML report directly from cached SQLite results (0 model calls)
+arbitra report --format html -o reports/arbitra.html
+
 # Inspect the last 10 completed runs
 arbitra history --limit 10
 

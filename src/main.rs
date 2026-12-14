@@ -15,12 +15,15 @@ use arbitra::config::{
     CONFIG_FILE_NAME, DEFAULT_CONFIG_TEMPLATE, LoadedConfig, STATE_DIR_NAME, STATE_GITIGNORE,
 };
 use arbitra::engine::evaluate::{
-    BatchProgress, CheckContext, CheckParams, CheckProgress, CheckReport, ProgressEvent,
-    ReportContext, check_traits_with_progress, report_cached,
+    BatchProgress, CheckContext, CheckParams, CheckProgress, CheckReport, FastReportModel,
+    ProgressEvent, ReportContext, check_traits_with_progress, report_cached,
 };
 use arbitra::error::Result;
 use arbitra::mcp::{McpState, serve_stdio};
-use arbitra::model::{build_decision_model, decision_model_cache_id};
+use arbitra::model::{
+    build_decision_model, build_fast_decision_model, decision_model_cache_id,
+    fast_decision_model_cache_id,
+};
 use arbitra::store::TraitStore;
 
 const BUNDLED_SKILL: &str = include_str!("../skills/arbitra/SKILL.md");
@@ -221,6 +224,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                 EvalCache::open(&loaded.resolved_cache_path())?
             };
             let decision_model = build_decision_model(&loaded)?;
+            let fast_decision_model = build_fast_decision_model(&loaded)?;
 
             let ctx = CheckContext {
                 project_root: &loaded.project_root,
@@ -231,6 +235,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                 store: &store,
                 cache: &cache,
                 decision_model,
+                fast_decision_model,
             };
             let params = CheckParams {
                 include,
@@ -288,6 +293,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                 EvalCache::in_memory()?
             };
             let model_id = decision_model_cache_id(&loaded);
+            let fast_cache = fast_decision_model_cache_id(&loaded);
             if include.is_empty() && diff.is_none() && !staged {
                 include.push(loaded.project_root.to_string_lossy().into_owned());
             }
@@ -301,6 +307,10 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                 store: &store,
                 cache: &cache,
                 model_id: &model_id,
+                fast_model: fast_cache.as_ref().map(|(id, verify)| FastReportModel {
+                    model_id: id,
+                    verify_findings: *verify,
+                }),
             };
             let params = CheckParams {
                 include,
@@ -346,7 +356,12 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                         .path
                         .strip_prefix(&loaded.project_root)
                         .unwrap_or(&stored.path);
-                    let layer = if stored.writable { "repo" } else { "shared" };
+                    let layer = match (stored.writable, stored.trait_doc.is_fast()) {
+                        (true, true) => "repo, fast",
+                        (true, false) => "repo",
+                        (false, true) => "shared, fast",
+                        (false, false) => "shared",
+                    };
                     println!(
                         "{:<36} [{layer}]  {}  ({})",
                         stored.trait_doc.name,
@@ -365,6 +380,38 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             if loaded.config.language_model.provider.is_http() {
                 loaded.validate_endpoint(loaded.config.language_model.resolved_base_url())?;
             }
+            let fast_status = if let Some(fast) = &loaded.config.fast_decision_model {
+                if fast.enabled {
+                    if fast.model.provider.is_http() {
+                        loaded.validate_endpoint(fast.model.resolved_base_url())?;
+                    }
+                    let missing_key = fast
+                        .model
+                        .provider
+                        .is_http()
+                        .then(|| fast.model.resolved_api_key_env())
+                        .flatten()
+                        .filter(|var| loaded.env_var(var).is_none_or(|v| v.trim().is_empty()));
+                    if let Some(var) = missing_key {
+                        Some(format!(
+                            "Fast tier ({:?}) will fall back to decision_model because '{var}' is not set.",
+                            fast.model.provider
+                        ))
+                    } else {
+                        Some(format!(
+                            "Fast tier active: {:?} (verify_findings = {}, concurrency = {}).",
+                            fast.model.provider,
+                            fast.verify_findings,
+                            fast.concurrency
+                                .unwrap_or(loaded.config.execution.decision_concurrency)
+                        ))
+                    }
+                } else {
+                    Some("Fast tier configured but disabled (`enabled = false`).".to_owned())
+                }
+            } else {
+                None
+            };
             let store = TraitStore::with_lock_path(
                 loaded.resolved_trait_dirs(),
                 loaded.resolved_store_lock_path(),
@@ -379,6 +426,9 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                 loaded.config.decision_model.provider,
                 loaded.config.language_model.provider,
             );
+            if let Some(status) = fast_status {
+                println!("{status}");
+            }
             println!(
                 "OK: config valid, {} trait(s) validated (store version {}).",
                 snapshot.traits.len(),
@@ -644,9 +694,17 @@ impl CheckProgress for CliProgress {
                     return;
                 }
                 state.clear_live_line(&mut err);
+                let fast_part = match &plan.fast_model_id {
+                    Some(fast_id) if plan.fast_batches > 0 => format!(
+                        ", fast {} ({} call(s))",
+                        display_model_id(fast_id),
+                        plan.fast_batches
+                    ),
+                    _ => String::new(),
+                };
                 let _ = writeln!(
                     err,
-                    "Checking {} of {} file(s) with {} trait(s): {} assessment(s) ({} cached, {} pending in {} model call(s), concurrency {}, model {}).",
+                    "Checking {} of {} file(s) with {} trait(s): {} assessment(s) ({} cached, {} pending in {} model call(s), concurrency {}, model {}{fast_part}).",
                     plan.eligible_files,
                     plan.selected_files,
                     plan.selected_traits,

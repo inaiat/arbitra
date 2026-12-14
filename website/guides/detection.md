@@ -11,7 +11,7 @@ flowchart LR
   Bind["3. Distant Bindings<br/>Imports & alias chains"]
   Eval["4. Batched Decisions<br/>Bounded concurrency + SQLite cache"]
   Verify["5. Verify Evidence<br/>Unique literal quote + line range"]
-  Report["6. Report & Cache<br/>CLI · JSON · MCP · SARIF 2.1.0"]
+  Report["6. Report & Cache<br/>CLI · JSON · MCP · SARIF · HTML"]
   Select -->|"UTF-8 snapshots"| Chunk
   Chunk -->|"Referenced names"| Bind
   Bind -->|"Uncached chunks"| Eval
@@ -67,6 +67,15 @@ Arbitra verifies every quote against the exact assessed source snapshot:
 - **Deduplication across overlapping context:** findings are deduplicated per `(traitName, endLine)`, preferring a `violation` over `inconclusive` and then the chunk that owns `endLine`.
 - **CRLF and line-break normalization:** when source or quote contains `\r`, Arbitra normalizes `\r\n` → `\n` for uniqueness and line-range calculation so LF quotes match CRLF files accurately while mixed LF/CRLF duplicates are properly flagged as `ambiguous`. Leading/trailing bare line breaks disambiguate uniqueness without shifting `startLine`/`endLine`.
 
+## Two-stage fast-tier routing (`tier: fast`)
+
+When `[fast_decision_model]` is enabled in `arbitra.toml`, traits marked `tier: fast` follow a two-stage pipeline while default traits continue going straight to `[decision_model]`:
+
+1. **Stage 1 (Fast screen):** Runs concurrently under its own `fast_decision_model.concurrency` semaphore. Clean (`compliant` / `not-applicable`) results are persisted to SQLite and finish without touching `[decision_model]`.
+2. **Stage 2 (Verification, `verify_findings = true`):** Any fast-tier `violation` or `inconclusive` escalates to `[decision_model]` to confirm the breach, clear false positives, and produce verbatim quotes, line ranges, rationales, and fix suggestions. Both Stage-1 and Stage-2 outcomes are cached so re-runs (including cleared false positives) and offline `arbitra report` require zero model calls.
+
+When `[fast_decision_model]` is omitted, disabled, or missing its HTTP API key, `tier: fast` traits fall back transparently to `[decision_model]`.
+
 ## Cache identity (`arbitra-eval-v1`)
 
 Each SQLite cache key hashes:
@@ -74,5 +83,5 @@ Each SQLite cache key hashes:
 1. Cache schema version (`arbitra-eval-v1`),
 2. Effective model identity (provider, endpoint host/path, model name, strict schema mode, CLI command, reasoning effort — never raw secrets),
 3. File path, `start_line`, `review_start`, `review_end`,
-4. Trait SHA-256 fingerprint and optional `circumstances`,
+4. Trait SHA-256 fingerprint (excluding routing metadata `tier`, so adding or removing `tier: fast` never invalidates existing `[decision_model]` cache entries) and optional `circumstances`,
 5. Complete chunk text (including context) and every supplied `source.bindings` entry.

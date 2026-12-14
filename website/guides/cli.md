@@ -8,16 +8,16 @@ The global `--config <PATH>` option points to an explicit `arbitra.toml`. When o
 
 ## Subcommands
 
-| Command               | Summary                                                                                                 |
-| --------------------- | ------------------------------------------------------------------------------------------------------- |
-| `arbitra init`        | Initialize `arbitra.toml`, `.agents/traits/` (with `.gitignore`), and `.agents/skills/arbitra/SKILL.md` |
-| `arbitra mcp`         | Run the bidirectional JSON-RPC 2.0 MCP server over stdio (`derive_trait`, `check_traits`)               |
-| `arbitra check`       | Evaluate files, globs, Git working-tree diffs, or staged blobs against stored traits                    |
-| `arbitra report`      | Render the current report directly from cached SQLite assessments without calling any model             |
-| `arbitra list`        | List effective stored traits across all configured `trait_dirs` layers                                  |
-| `arbitra validate`    | Validate `arbitra.toml`, endpoint host allowlists, `.env`, and every stored trait file                  |
-| `arbitra history`     | Inspect or clear recent local review summaries and per-file decisions                                   |
-| `arbitra cache clear` | Delete all cached evaluation assessments from SQLite                                                    |
+| Command               | Summary                                                                                                    |
+| --------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `arbitra init`        | Initialize `arbitra.toml`, `.agents/traits/`, `.arbitra/.gitignore`, and `.agents/skills/arbitra/SKILL.md` |
+| `arbitra mcp`         | Run the bidirectional JSON-RPC 2.0 MCP server over stdio (`derive_trait`, `check_traits`)                  |
+| `arbitra check`       | Evaluate files, globs, Git working-tree diffs, or staged blobs against stored traits                       |
+| `arbitra report`      | Render the current report directly from cached SQLite assessments without calling any model                |
+| `arbitra list`        | List effective stored traits across all configured `trait_dirs` layers (marking `tier: fast` traits)       |
+| `arbitra validate`    | Validate `arbitra.toml` (including `[fast_decision_model]`), host allowlists, `.env`, and every trait file |
+| `arbitra history`     | Inspect or clear recent local review summaries and per-file decisions                                      |
+| `arbitra cache clear` | Delete all cached evaluation assessments from SQLite                                                       |
 
 ## `arbitra check` options
 
@@ -45,7 +45,7 @@ The global `--config <PATH>` option points to an explicit `arbitra.toml`. When o
 
 | Command & Flag                | Default      | Description                                                                                                        |
 | ----------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------ |
-| `arbitra init --force`        | `false`      | Overwrite existing `arbitra.toml`, `.agents/traits/.gitignore`, and `SKILL.md`                                     |
+| `arbitra init --force`        | `false`      | Overwrite existing `arbitra.toml`, `.arbitra/.gitignore`, and `SKILL.md`                                           |
 | `arbitra report [INCLUDE]...` | project root | Render cached findings (`--diff`, `--staged`, `--traits`, `--format`, `-o/--output`, `--fail-on`, default `never`) |
 | `arbitra list --json`         | `false`      | Output effective trait documents as JSON                                                                           |
 | `arbitra history --limit <N>` | `10`         | Show the latest `N` completed reviews                                                                              |

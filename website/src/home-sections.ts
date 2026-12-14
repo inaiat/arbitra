@@ -167,21 +167,20 @@ export async function readinessRoute(deps: ReadinessDeps) {
     tone: "typed",
     raw: `Checked 1 of 1 file(s) with 1 of 1 trait(s), 1 assessment(s).
 0 cached, 1 model call(s), 812 ms.
-src/routes/readiness.route.ts
-  line 25  [VIOLATION 96%]  use-injected-clock
-    Reads Temporal.Now directly in the healthy branch.
-    > timestamp: Temporal.Now.instant().toString(),
-    Suggested change — Use deps.clock.now().toISOString().
-  line 34  [VIOLATION 95%]  use-injected-clock
-    Reads Temporal.Now directly in the degraded branch.
-    > timestamp: Temporal.Now.instant().toString(),
-    Suggested change — Use deps.clock.now().toISOString().
+src/routes/readiness.route.ts:25  [VIOLATION 96%]  use-injected-clock
+  Reads Temporal.Now directly in the healthy branch.
+  > timestamp: Temporal.Now.instant().toString(),
+  Suggested change — Use deps.clock.now().toISOString().
+src/routes/readiness.route.ts:34  [VIOLATION 95%]  use-injected-clock
+  Reads Temporal.Now directly in the degraded branch.
+  > timestamp: Temporal.Now.instant().toString(),
+  Suggested change — Use deps.clock.now().toISOString().
 
 2 finding(s) across 1 file(s).`,
     render: () =>
       escapeHtml(HERO_SNIPPETS.output.raw)
         .replaceAll(/(\[VIOLATION \d+%\])/g, '<span class="tok-num">$1</span>')
-        .replaceAll(/(line \d+)/g, '<span class="tok-str">$1</span>')
+        .replaceAll(/([a-zA-Z0-9_./-]+\.[a-z]+:\d+)/g, '<span class="tok-str">$1</span>')
         .replaceAll(/(Suggested change — [^\n]+)/g, '<span class="tok-type">$1</span>'),
   },
 };
@@ -261,18 +260,19 @@ effort = "low"`,
     note: "Streams structured NDJSON with --disable-slash-commands and --json-schema.",
   },
   "TypeSafe Jev": {
-    toml: `# Dedicated System One decision model + local CLI synthesis
+    toml: `# Two-stage fast tier: Jev screens \`tier: fast\` traits, Codex verifies findings
 [decision_model]
-provider = "typesafe"
-model = "jev-latest"
-api_key_env = "TYPESAFE_API_KEY"
-
-[language_model]
 provider = "codex"
+effort = "low"
 
-[security]
-allowed_hosts = ["api.typesafe.ai"]`,
-    note: 'Direct POST /v1/systemone (or use provider = "openrouter-decisions").',
+[fast_decision_model]
+enabled = true
+provider = "openrouter-decisions"
+model = "~typesafe/jev-latest"
+api_key_env = "OPENROUTER_API_KEY"
+concurrency = 16
+verify_findings = true`,
+    note: 'Or use provider = "typesafe" directly on api.typesafe.ai/v1/systemone.',
   },
   "Ollama / HTTP": {
     toml: `# Local Ollama or corporate OpenAI-compatible gateway

@@ -10,19 +10,26 @@
 
 - **Single native binary** — works in any repository (TypeScript, Rust, Go, Python, …) with declarative `arbitra.toml` configuration.
 - **Zero-API-key SSO backends** — delegate structured evaluation/reconciliation directly to your authenticated **`codex`** (`codex login`), **`agy`** (`agy login`), or **`claude`** (Claude Code) CLI using native JSON Schema outputs and automatic anti-recursion guards (`ARBITRA_NESTED=1`).
-- **Native Decision Models & HTTP backends** — supports **TypeSafe AI Jev** directly (`provider = "typesafe"` → `api.typesafe.ai/v1/systemone`), `openrouter-decisions` (`~typesafe/jev-latest`), and any `openai-compatible` endpoint (OpenAI, Ollama, vLLM, Gemini, OpenRouter chat, corporate LLM gateways), with custom headers and `security.allowed_hosts` (`ARBITRA_ALLOWED_HOSTS`).
+- **Native Decision Models & optional two-stage fast tier** — supports **TypeSafe AI Jev** directly (`provider = "typesafe"` → `api.typesafe.ai/v1/systemone`), `openrouter-decisions` (`~typesafe/jev-latest`), and any `openai-compatible` endpoint (OpenAI, Ollama, vLLM, Gemini, OpenRouter chat, corporate LLM gateways), with custom headers and `security.allowed_hosts` (`ARBITRA_ALLOWED_HOSTS`). Configure `[fast_decision_model]` with `verify_findings = true` to screen atomic `tier: fast` traits in milliseconds and escalate only findings to `[decision_model]` for exact evidence and fix suggestions (falling back gracefully when no fast API key is set).
 - **Multi-repo global MCP server with native form elicitation** — supports MCP `elicitation/create` forms (with automatic fallback to `ApprovalRequired` + `RevisionRequired` for clients without elicitation) and `projectRoot` / absolute-path inference so one global MCP entry in Codex, Antigravity, or Claude Code works seamlessly across all your repositories.
-- **Compatible trait format** — Markdown files with YAML frontmatter in `.agents/traits/<name>.md` (`name`, `subject`, `requirement`, optional `applicability`, `purpose`, optional `paths`, and Markdown `context`).
-- **CLI for humans & CI** — review files, Git changes or staged content in human-readable text, JSON or SARIF. Inspect local decisions with `arbitra history`.
+- **Compatible trait format** — Markdown files with YAML frontmatter in `.agents/traits/<name>.md` (`name`, `subject`, `requirement`, optional `applicability`, `purpose`, optional `paths`, optional `tier: fast`, and Markdown `context`).
+- **CLI for humans & CI** — review files, Git changes or staged content in human-readable text (with clickable `path:line` links), JSON, SARIF 2.1.0, or self-contained interactive HTML (`--format html -o report.html`). Re-render cached findings offline with `arbitra report` and inspect local decisions with `arbitra history`.
 
 ## Quick Start
 
-### Install from this checkout
-
-Run this in the Arbitra repository with Rust 1.89 or later. The npm packaging is prepared for releases. Until the package is published, use the native binary.
+### Install
 
 ```sh
+# Via npm (downloads the prebuilt native binary for your platform)
+npm install -g arbitra
+# or as a project devDependency: pnpm add -D arbitra
+
+# Via crates.io (Rust 1.89+)
+cargo install --locked arbitra
+
+# Or from a local checkout
 cargo install --locked --path .
+
 arbitra --version
 ```
 
@@ -37,6 +44,7 @@ arbitra validate
 
 # 3. Save a trait such as the example below, then check matching files
 arbitra check "src/**/*.ts" --format human
+arbitra report --format html -o reports/arbitra.html
 
 # 4. Connect MCP to Codex, Antigravity (AGY), or Claude Code
 codex mcp add arbitra -- arbitra mcp
@@ -137,7 +145,7 @@ With no configuration file, Arbitra now uses the same Codex CLI defaults as `arb
 
 Cache entries distinguish providers, endpoint hosts and paths, model names, structured output mode, CLI commands and reasoning effort. Pin the model to a revision when available. Run `arbitra cache clear` when the provider changes the model behind an unchanged alias or when routing changes only through headers.
 
-See [`arbitra.example.toml`](arbitra.example.toml) for `codex`, `agy`, `claude`, native TypeSafe `jev-latest` (`typesafe`), `openrouter-decisions`, local Ollama, OpenAI-compatible gateways, multi-directory trait layers, and `security.allowed_hosts`.
+See [`arbitra.example.toml`](arbitra.example.toml) for `codex`, `agy`, `claude`, native TypeSafe `jev-latest` (`typesafe`), `openrouter-decisions`, optional two-stage `[fast_decision_model]` routing (`tier: fast` + `verify_findings`), local Ollama, OpenAI-compatible gateways, multi-directory trait layers, and `security.allowed_hosts`.
 
 ## Reproduce the paired review benchmark
 

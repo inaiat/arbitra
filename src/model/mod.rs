@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use url::{Position, Url};
 
-use crate::config::{DecisionProvider, LanguageProvider, LoadedConfig};
+use crate::config::{DecisionModelConfig, DecisionProvider, LanguageProvider, LoadedConfig};
 use crate::error::{ArbitraError, Result};
 
 /// A discrete classification question evaluated by a [`DecisionModel`].
@@ -73,10 +73,17 @@ fn http_cache_id(provider: &str, model: &str, endpoint: &str, strict: bool) -> S
     format!("{provider}:{model}:{}", hex::encode(hash.finalize()))
 }
 
-/// Compute the cache model identifier for the configured decision model without
+/// Runtime handle for `[fast_decision_model]` routing of `tier: fast` traits.
+#[derive(Clone)]
+pub struct FastDecisionRuntime {
+    pub model: Arc<dyn DecisionModel>,
+    pub concurrency: usize,
+    pub verify_findings: bool,
+}
+
+/// Compute the cache model identifier for a specific decision model config without
 /// constructing network clients or resolving credentials.
-pub fn decision_model_cache_id(loaded: &LoadedConfig) -> String {
-    let cfg = &loaded.config.decision_model;
+pub fn decision_model_cache_id_for_config(cfg: &DecisionModelConfig) -> String {
     match cfg.provider {
         DecisionProvider::OpenaiCompatible => openai::OpenAiCompatibleClient::cache_id(
             cfg.resolved_base_url(),
@@ -117,8 +124,28 @@ pub fn decision_model_cache_id(loaded: &LoadedConfig) -> String {
     }
 }
 
-pub fn build_decision_model(loaded: &LoadedConfig) -> Result<Arc<dyn DecisionModel>> {
-    let cfg = &loaded.config.decision_model;
+/// Compute the cache model identifier for the configured decision model without
+/// constructing network clients or resolving credentials.
+pub fn decision_model_cache_id(loaded: &LoadedConfig) -> String {
+    decision_model_cache_id_for_config(&loaded.config.decision_model)
+}
+
+/// Compute the cache model identifier and verification flag for `[fast_decision_model]` when enabled.
+pub fn fast_decision_model_cache_id(loaded: &LoadedConfig) -> Option<(String, bool)> {
+    let fast = loaded.config.fast_decision_model.as_ref()?;
+    if !fast.enabled {
+        return None;
+    }
+    Some((
+        decision_model_cache_id_for_config(&fast.model),
+        fast.verify_findings,
+    ))
+}
+
+fn build_decision_model_from_config(
+    loaded: &LoadedConfig,
+    cfg: &DecisionModelConfig,
+) -> Result<Arc<dyn DecisionModel>> {
     match cfg.provider {
         DecisionProvider::OpenaiCompatible => {
             let base_url = cfg.resolved_base_url();
@@ -176,6 +203,44 @@ pub fn build_decision_model(loaded: &LoadedConfig) -> Result<Arc<dyn DecisionMod
             cfg.timeout_secs,
         ))),
     }
+}
+
+pub fn build_decision_model(loaded: &LoadedConfig) -> Result<Arc<dyn DecisionModel>> {
+    build_decision_model_from_config(loaded, &loaded.config.decision_model)
+}
+
+/// Build the optional `[fast_decision_model]` runtime for `tier: fast` traits.
+///
+/// Always validates endpoint allowlists. When an HTTP fast model's credential env var
+/// is absent, logs a warning and falls back to `None` so teammates without that API key
+/// transparently evaluate `tier: fast` traits with `[decision_model]`.
+pub fn build_fast_decision_model(loaded: &LoadedConfig) -> Result<Option<FastDecisionRuntime>> {
+    let Some(fast) = &loaded.config.fast_decision_model else {
+        return Ok(None);
+    };
+    if !fast.enabled {
+        return Ok(None);
+    }
+    if fast.model.provider.is_http() {
+        loaded.validate_endpoint(fast.model.resolved_base_url())?;
+        if let Some(var_name) = fast.model.resolved_api_key_env()
+            && loaded.env_var(var_name).is_none_or(|v| v.trim().is_empty())
+        {
+            tracing::warn!(
+                "fast_decision_model skipped: '{}' is not set; falling back to decision_model",
+                var_name
+            );
+            return Ok(None);
+        }
+    }
+    let model = build_decision_model_from_config(loaded, &fast.model)?;
+    Ok(Some(FastDecisionRuntime {
+        model,
+        concurrency: fast
+            .concurrency
+            .unwrap_or(loaded.config.execution.decision_concurrency),
+        verify_findings: fast.verify_findings,
+    }))
 }
 
 pub fn build_language_model(loaded: &LoadedConfig) -> Result<Arc<dyn LanguageModel>> {
@@ -480,5 +545,69 @@ mod tests {
             let built = build_decision_model(&loaded).unwrap();
             assert_eq!(decision_model_cache_id(&loaded), built.model_id());
         }
+    }
+
+    #[test]
+    fn fast_decision_model_falls_back_without_key_and_enforces_allowlist() {
+        let dir = TempDir::new().unwrap();
+        let cfg_path = dir.path().join("arbitra.toml");
+        let key_var = "ARBITRA_TEST_FAST_KEY_MISSING_999";
+        assert!(std::env::var(key_var).is_err());
+
+        // Missing API key degrades gracefully to None while cache ID still resolves.
+        std::fs::write(
+            &cfg_path,
+            format!(
+                "[fast_decision_model]\nprovider = \"openrouter-decisions\"\napi_key_env = \"{key_var}\"\nconcurrency = 12\n"
+            ),
+        )
+        .unwrap();
+        let missing = LoadedConfig::load(dir.path(), Some(&cfg_path)).unwrap();
+        assert!(build_fast_decision_model(&missing).unwrap().is_none());
+        let (cache_id, verify) = fast_decision_model_cache_id(&missing).unwrap();
+        assert!(cache_id.starts_with("openrouter-decisions:~typesafe/jev-latest:"));
+        assert!(verify);
+
+        // Endpoint allowlists must still be enforced even when the API key is unset.
+        std::fs::write(
+            &cfg_path,
+            format!(
+                "[fast_decision_model]\nprovider = \"openrouter-decisions\"\napi_key_env = \"{key_var}\"\n\n[security]\nallowed_hosts = [\"llm.internal.test\"]\n"
+            ),
+        )
+        .unwrap();
+        let blocked = LoadedConfig::load(dir.path(), Some(&cfg_path)).unwrap();
+        assert!(matches!(
+            build_fast_decision_model(&blocked),
+            Err(ArbitraError::SecurityBlockedHost { .. })
+        ));
+
+        // When the key is present in project .env, fast_decision_model builds and matches cache_id.
+        std::fs::write(dir.path().join(".env"), format!("{key_var}=secret-token\n")).unwrap();
+        std::fs::write(
+            &cfg_path,
+            format!(
+                "[fast_decision_model]\nprovider = \"openrouter-decisions\"\napi_key_env = \"{key_var}\"\nconcurrency = 12\n"
+            ),
+        )
+        .unwrap();
+        let ready = LoadedConfig::load(dir.path(), Some(&cfg_path)).unwrap();
+        let fast = build_fast_decision_model(&ready).unwrap().unwrap();
+        assert_eq!(fast.concurrency, 12);
+        assert!(fast.verify_findings);
+        assert_eq!(
+            fast_decision_model_cache_id(&ready),
+            Some((fast.model.model_id().to_owned(), true))
+        );
+
+        // Disabled fast tier returns None for both runtime and cache ID.
+        std::fs::write(
+            &cfg_path,
+            "[fast_decision_model]\nenabled = false\nprovider = \"openrouter-decisions\"\n",
+        )
+        .unwrap();
+        let disabled = LoadedConfig::load(dir.path(), Some(&cfg_path)).unwrap();
+        assert!(build_fast_decision_model(&disabled).unwrap().is_none());
+        assert!(fast_decision_model_cache_id(&disabled).is_none());
     }
 }

@@ -286,6 +286,7 @@ mod tests {
             applicability: None,
             purpose: "Sample purpose.".to_string(),
             paths: None,
+            tier: None,
             context: None,
         }
     }

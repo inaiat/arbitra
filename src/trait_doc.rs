@@ -12,6 +12,16 @@ use crate::error::{ArbitraError, Result};
 static TRAIT_NAME_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[a-z0-9]+(?:-[a-z0-9]+)*$").expect("valid trait name regex"));
 
+/// Optional model routing tier for a trait.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum TraitTier {
+    /// Evaluated directly by `[decision_model]`.
+    Default,
+    /// Atomic trait routed to `[fast_decision_model]` when configured (falls back to `[decision_model]`).
+    Fast,
+}
+
 /// A reusable coding preference stored as `.agents/traits/<name>.md`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct TraitDoc {
@@ -29,6 +39,9 @@ pub struct TraitDoc {
     /// Optional path globs restricting which files this trait is evaluated against.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paths: Option<Vec<String>>,
+    /// Optional routing tier (`fast` routes atomic traits to `[fast_decision_model]` when configured).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tier: Option<TraitTier>,
     /// Optional supporting Markdown guidance, examples, diffs, or references.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<String>,
@@ -45,6 +58,8 @@ struct TraitFrontmatter {
     purpose: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     paths: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tier: Option<TraitTier>,
 }
 
 impl TraitDoc {
@@ -90,6 +105,10 @@ impl TraitDoc {
         Ok(())
     }
 
+    pub fn is_fast(&self) -> bool {
+        self.tier == Some(TraitTier::Fast)
+    }
+
     /// Normalize optional empty fields to `None`.
     #[must_use]
     pub fn normalized(mut self) -> Self {
@@ -105,6 +124,9 @@ impl TraitDoc {
             list.retain(|s| !s.trim().is_empty());
             (!list.is_empty()).then_some(list)
         });
+        if self.tier == Some(TraitTier::Default) {
+            self.tier = None;
+        }
         self.context = self
             .context
             .map(|s| s.trim().to_string())
@@ -112,9 +134,13 @@ impl TraitDoc {
         self
     }
 
-    /// Compute a stable SHA-256 fingerprint for caching and optimistic concurrency.
+    /// Compute a stable SHA-256 fingerprint of the semantic rule for evaluation caching.
+    ///
+    /// Excludes `tier` because model routing does not change the trait's semantics or prompt.
     pub fn fingerprint(&self) -> String {
-        let canonical = serde_json::to_vec(self).unwrap_or_default();
+        let mut semantic = self.clone();
+        semantic.tier = None;
+        let canonical = serde_json::to_vec(&semantic).unwrap_or_default();
         let digest = Sha256::digest(canonical);
         format!("sha256:{}", hex::encode(digest))
     }
@@ -129,6 +155,7 @@ impl TraitDoc {
             applicability: self.applicability.clone(),
             purpose: self.purpose.clone(),
             paths: self.paths.clone(),
+            tier: self.tier.filter(|t| *t != TraitTier::Default),
         };
         let yaml = serde_yaml_ng::to_string(&fm).map_err(|err| {
             ArbitraError::Config(format!("failed to serialize trait YAML: {err}"))
@@ -200,6 +227,7 @@ pub fn parse_trait_markdown(text: &str, path: &Path) -> Result<TraitDoc> {
         applicability: fm.applicability,
         purpose: fm.purpose,
         paths: fm.paths,
+        tier: fm.tier.filter(|t| *t != TraitTier::Default),
         context,
     };
 
@@ -249,12 +277,19 @@ mod tests {
             applicability: Some("TypeScript and JavaScript source files.".to_string()),
             purpose: "Expose callback behavior without redundant wrappers.".to_string(),
             paths: Some(vec!["src/**/*.ts".to_string()]),
+            tier: Some(TraitTier::Fast),
             context: Some("```diff\n-items.map(x => parse(x))\n+items.map(parse)\n```".to_string()),
         };
 
         let md = doc.to_markdown().unwrap();
+        assert!(md.contains("tier: fast"));
         let parsed = parse_trait_markdown(&md, Path::new("direct-callbacks.md")).unwrap();
         assert_eq!(parsed, doc);
+        assert!(parsed.is_fast());
+
+        let mut without_tier = doc.clone();
+        without_tier.tier = None;
+        assert_eq!(doc.fingerprint(), without_tier.fingerprint());
     }
 
     #[test]

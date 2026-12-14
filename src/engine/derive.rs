@@ -877,6 +877,7 @@ mod tests {
             applicability: None,
             purpose: "Keep code clean.".to_string(),
             paths: None,
+            tier: None,
             context: None,
         }
     }

@@ -45,6 +45,8 @@ pub struct Config {
     pub exclude_gitignored: bool,
     pub execution: ExecutionConfig,
     pub decision_model: DecisionModelConfig,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fast_decision_model: Option<FastDecisionModelConfig>,
     pub language_model: LanguageModelConfig,
     pub security: SecurityConfig,
 }
@@ -63,6 +65,7 @@ impl Default for Config {
             exclude_gitignored: true,
             execution: ExecutionConfig::default(),
             decision_model: DecisionModelConfig::default(),
+            fast_decision_model: None,
             language_model: LanguageModelConfig::default(),
             security: SecurityConfig::default(),
         }
@@ -214,6 +217,67 @@ impl DecisionModelConfig {
                 Some("OPENROUTER_API_KEY")
             }
             None => None,
+        }
+    }
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Deserialize)]
+struct RawFastDecisionModelConfig {
+    #[serde(default = "default_true")]
+    enabled: bool,
+    #[serde(default)]
+    concurrency: Option<usize>,
+    #[serde(default = "default_true")]
+    verify_findings: bool,
+    #[serde(default)]
+    provider: Option<DecisionProvider>,
+    #[serde(flatten)]
+    model: DecisionModelConfig,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "RawFastDecisionModelConfig")]
+pub struct FastDecisionModelConfig {
+    /// Enable routing `tier: fast` traits to this model. Set to `false` to disable without removing config.
+    pub enabled: bool,
+    /// Optional concurrency override for fast model calls (defaults to `execution.decision_concurrency`).
+    pub concurrency: Option<usize>,
+    /// When `true`, fast-tier `violation` / `inconclusive` hits are confirmed and enriched
+    /// (exact line, quote, rationale, suggestion) by `[decision_model]`.
+    pub verify_findings: bool,
+    #[serde(flatten)]
+    pub model: DecisionModelConfig,
+}
+
+impl From<RawFastDecisionModelConfig> for FastDecisionModelConfig {
+    fn from(raw: RawFastDecisionModelConfig) -> Self {
+        let mut model = raw.model;
+        model.provider = raw
+            .provider
+            .unwrap_or(DecisionProvider::OpenrouterDecisions);
+        Self {
+            enabled: raw.enabled,
+            concurrency: raw.concurrency,
+            verify_findings: raw.verify_findings,
+            model,
+        }
+    }
+}
+
+impl Default for FastDecisionModelConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            concurrency: None,
+            verify_findings: true,
+            model: DecisionModelConfig {
+                provider: DecisionProvider::OpenrouterDecisions,
+                ..DecisionModelConfig::default()
+            },
         }
     }
 }
@@ -590,6 +654,13 @@ fn validate_config(config: &Config) -> Result<()> {
             "execution.chunk_lines must be >= 1".to_string(),
         ));
     }
+    if let Some(fast) = &config.fast_decision_model
+        && fast.concurrency == Some(0)
+    {
+        return Err(ArbitraError::Config(
+            "fast_decision_model.concurrency must be >= 1".to_string(),
+        ));
+    }
     Ok(())
 }
 
@@ -835,5 +906,50 @@ allowed_hosts = ["llm.internal.example", "*.corp.local"]
         .unwrap();
         let err = LoadedConfig::load(invalid_dir.path(), None).unwrap_err();
         assert!(matches!(err, ArbitraError::Config(msg) if msg.contains("failed to parse")));
+    }
+
+    #[test]
+    fn loads_fast_decision_model_defaults_and_rejects_zero_concurrency() {
+        let dir = TempDir::new().unwrap();
+        fs::write(
+            dir.path().join(CONFIG_FILE_NAME),
+            "[fast_decision_model]\nconcurrency = 16\n",
+        )
+        .unwrap();
+        let loaded = LoadedConfig::load(dir.path(), None).unwrap();
+        let fast = loaded.config.fast_decision_model.as_ref().unwrap();
+        assert!(fast.enabled);
+        assert!(fast.verify_findings);
+        assert_eq!(fast.concurrency, Some(16));
+        assert_eq!(fast.model.provider, DecisionProvider::OpenrouterDecisions);
+        assert_eq!(fast.model.resolved_http_model(), "~typesafe/jev-latest");
+        assert_eq!(
+            fast.model.resolved_api_key_env(),
+            Some("OPENROUTER_API_KEY")
+        );
+
+        fs::write(
+            dir.path().join(CONFIG_FILE_NAME),
+            r#"
+[fast_decision_model]
+enabled = false
+verify_findings = false
+provider = "typesafe"
+"#,
+        )
+        .unwrap();
+        let disabled = LoadedConfig::load(dir.path(), None).unwrap();
+        let fast_disabled = disabled.config.fast_decision_model.as_ref().unwrap();
+        assert!(!fast_disabled.enabled);
+        assert!(!fast_disabled.verify_findings);
+        assert_eq!(fast_disabled.model.provider, DecisionProvider::Typesafe);
+
+        fs::write(
+            dir.path().join(CONFIG_FILE_NAME),
+            "[fast_decision_model]\nconcurrency = 0\n",
+        )
+        .unwrap();
+        let err = LoadedConfig::load(dir.path(), None).unwrap_err();
+        assert!(matches!(err, ArbitraError::Config(msg) if msg.contains("concurrency")));
     }
 }

@@ -65,6 +65,26 @@ provider = "codex"
 
 Targets `https://api.typesafe.ai/v1/systemone` by default. You can also route Jev through OpenRouter with `provider = "openrouter-decisions"` (`model = "~typesafe/jev-latest"`, `OPENROUTER_API_KEY`).
 
+### Two-stage fast tier (Jev + Codex / Claude)
+
+Decision classifiers like TypeSafe Jev are orders of magnitude faster on atomic, single-pattern traits, but return probabilities without verbatim code quotes, rationales, or fix suggestions. Combine both worlds with `[fast_decision_model]`:
+
+```toml
+[decision_model]
+provider = "codex"
+effort = "low"
+
+[fast_decision_model]
+enabled = true
+provider = "openrouter-decisions"
+model = "~typesafe/jev-latest"
+api_key_env = "OPENROUTER_API_KEY"
+concurrency = 16
+verify_findings = true
+```
+
+Mark atomic traits with `tier: fast` in their YAML frontmatter. Clean files finish in milliseconds on Stage 1 (cached in SQLite), while any `violation` or `inconclusive` automatically escalates to `[decision_model]` for confirmation, exact line verification, rationale, and fix suggestion. Teammates without `OPENROUTER_API_KEY` automatically fall back to `[decision_model]` with zero config edits.
+
 ### Local Ollama or OpenAI-compatible gateway (`openai-compatible`)
 
 ```toml

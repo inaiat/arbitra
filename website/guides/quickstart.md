@@ -86,15 +86,14 @@ Example terminal output when Arbitra verifies two offending branches in one file
 ```text
 Checked 1 of 1 file(s) with 1 of 1 trait(s), 1 assessment(s).
 0 cached, 1 model call(s), 842 ms.
-src/routes/readiness.route.ts
-  line 25  [VIOLATION 96%]  use-injected-clock
-    Calls Temporal.Now directly in the healthy branch instead of using the injected clock.
-    > timestamp: Temporal.Now.instant().toString(),
-    Suggested change — Replace Temporal.Now.instant() with clock.now().
-  line 34  [VIOLATION 95%]  use-injected-clock
-    Calls Temporal.Now directly in the degraded branch as well.
-    > timestamp: Temporal.Now.instant().toString(),
-    Suggested change — Replace Temporal.Now.instant() with clock.now().
+src/routes/readiness.route.ts:25  [VIOLATION 96%]  use-injected-clock
+  Calls Temporal.Now directly in the healthy branch instead of using the injected clock.
+  > timestamp: Temporal.Now.instant().toString(),
+  Suggested change — Replace Temporal.Now.instant() with clock.now().
+src/routes/readiness.route.ts:34  [VIOLATION 95%]  use-injected-clock
+  Calls Temporal.Now directly in the degraded branch as well.
+  > timestamp: Temporal.Now.instant().toString(),
+  Suggested change — Replace Temporal.Now.instant() with clock.now().
 
 2 finding(s) across 1 file(s).
 ```

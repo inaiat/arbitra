@@ -15,8 +15,8 @@ use arbitra::config::{
     CONFIG_FILE_NAME, DEFAULT_CONFIG_TEMPLATE, LoadedConfig, STATE_DIR_NAME, STATE_GITIGNORE,
 };
 use arbitra::engine::evaluate::{
-    BatchProgress, CheckContext, CheckParams, CheckProgress, ProgressEvent, ReportContext,
-    check_traits_with_progress, report_cached,
+    BatchProgress, CheckContext, CheckParams, CheckProgress, CheckReport, ProgressEvent,
+    ReportContext, check_traits_with_progress, report_cached,
 };
 use arbitra::error::Result;
 use arbitra::mcp::{McpState, serve_stdio};
@@ -70,6 +70,9 @@ enum Commands {
         /// Output format.
         #[arg(long, value_enum, default_value_t = OutputFormat::Human)]
         format: OutputFormat,
+        /// Write the formatted report to a file instead of stdout.
+        #[arg(short, long, value_name = "PATH")]
+        output: Option<PathBuf>,
         /// Exit non-zero when findings meet this threshold.
         #[arg(long, value_enum, default_value_t = FailOn::Violation)]
         fail_on: FailOn,
@@ -102,6 +105,9 @@ enum Commands {
         /// Output format.
         #[arg(long, value_enum, default_value_t = OutputFormat::Human)]
         format: OutputFormat,
+        /// Write the formatted report to a file instead of stdout.
+        #[arg(short, long, value_name = "PATH")]
+        output: Option<PathBuf>,
         /// Exit non-zero when cached findings meet this threshold.
         #[arg(long, value_enum, default_value_t = FailOn::Never)]
         fail_on: FailOn,
@@ -144,6 +150,7 @@ enum OutputFormat {
     Human,
     Json,
     Sarif,
+    Html,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -197,6 +204,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             traits,
             circumstances,
             format,
+            output,
             fail_on,
             no_cache,
             quiet,
@@ -233,21 +241,15 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                 project_root: None,
             };
 
-            let show_progress = !quiet && (verbose || matches!(format, OutputFormat::Human));
+            let show_progress =
+                !quiet && (verbose || output.is_some() || matches!(format, OutputFormat::Human));
             let progress_guard = show_progress.then(|| CliProgress::start(verbose));
             let observer = progress_guard.as_ref().map(CliProgressGuard::observer);
             let report = check_traits_with_progress(&ctx, &params, observer).await;
             drop(progress_guard);
             let report = report?;
 
-            match format {
-                OutputFormat::Human => print!("{}", report.format_human(&loaded.project_root)),
-                OutputFormat::Json => println!("{}", serde_json::to_string_pretty(&report)?),
-                OutputFormat::Sarif => {
-                    let sarif = report.to_sarif(&loaded.project_root);
-                    println!("{}", serde_json::to_string_pretty(&sarif)?);
-                }
-            }
+            write_report_output(&report, &loaded.project_root, format, output.as_deref())?;
 
             if report.summary.assessments == 0 {
                 return Ok(ExitCode::from(2));
@@ -271,6 +273,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             traits,
             circumstances,
             format,
+            output,
             fail_on,
         } => {
             let loaded = LoadedConfig::load(&cwd, cli.config.as_deref())?;
@@ -309,14 +312,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             };
 
             let report = report_cached(&ctx, &params)?;
-            match format {
-                OutputFormat::Human => print!("{}", report.format_human(&loaded.project_root)),
-                OutputFormat::Json => println!("{}", serde_json::to_string_pretty(&report)?),
-                OutputFormat::Sarif => {
-                    let sarif = report.to_sarif(&loaded.project_root);
-                    println!("{}", serde_json::to_string_pretty(&sarif)?);
-                }
-            }
+            write_report_output(&report, &loaded.project_root, format, output.as_deref())?;
 
             if !matches!(fail_on, FailOn::Never) && report.summary.assessments == 0 {
                 return Ok(ExitCode::from(2));
@@ -432,6 +428,35 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
     }
+}
+
+fn write_report_output(
+    report: &CheckReport,
+    project_root: &Path,
+    format: OutputFormat,
+    output: Option<&Path>,
+) -> Result<()> {
+    let rendered = match format {
+        OutputFormat::Human => report.format_human(project_root),
+        OutputFormat::Json => format!("{}\n", serde_json::to_string_pretty(report)?),
+        OutputFormat::Sarif => {
+            let sarif = report.to_sarif(project_root);
+            format!("{}\n", serde_json::to_string_pretty(&sarif)?)
+        }
+        OutputFormat::Html => report.format_html(project_root),
+    };
+    if let Some(path) = output {
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(path, rendered)?;
+        eprintln!("Wrote report to {}.", path.display());
+    } else {
+        print!("{rendered}");
+    }
+    Ok(())
 }
 
 fn cmd_init(root: &Path, force: bool) -> Result<()> {

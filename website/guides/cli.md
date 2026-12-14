@@ -28,7 +28,8 @@ The global `--config <PATH>` option points to an explicit `arbitra.toml`. When o
 | `--staged`               | `false`                                | Review staged Git index blob contents, excluding unstaged working-tree edits               |
 | `--traits <LIST>`        | all stored traits                      | Comma-separated subset of trait names to evaluate                                          |
 | `--circumstances <TEXT>` | none                                   | Optional assessment context passed to the decision model                                   |
-| `--format <FMT>`         | `human`                                | Output format: `human`, `json`, or `sarif`                                                 |
+| `--format <FMT>`         | `human`                                | Output format: `human`, `json`, `sarif`, or `html`                                         |
+| `-o`, `--output <PATH>`  | stdout                                 | Write the formatted report to a file (creating parent directories as needed)               |
 | `--fail-on <LEVEL>`      | `violation`                            | Non-zero exit threshold: `violation`, `any` (violation + inconclusive), or `never`         |
 | `--no-cache`             | `false`                                | Use an ephemeral in-memory SQLite database instead of the persistent cache file            |
 | `-q`, `--quiet`          | `false`                                | Suppress live progress output on `stderr`                                                  |
@@ -42,11 +43,11 @@ The global `--config <PATH>` option points to an explicit `arbitra.toml`. When o
 
 ## Other subcommand flags
 
-| Command & Flag                | Default      | Description                                                                                         |
-| ----------------------------- | ------------ | --------------------------------------------------------------------------------------------------- |
-| `arbitra init --force`        | `false`      | Overwrite existing `arbitra.toml`, `.agents/traits/.gitignore`, and `SKILL.md`                      |
-| `arbitra report [INCLUDE]...` | project root | Render cached findings (`--diff`, `--staged`, `--traits`, `--format`, `--fail-on`, default `never`) |
-| `arbitra list --json`         | `false`      | Output effective trait documents as JSON                                                            |
-| `arbitra history --limit <N>` | `10`         | Show the latest `N` completed reviews                                                               |
-| `arbitra history --json`      | `false`      | Emit JSON including per-file decisions, line ranges, revisions, and cache usage                     |
-| `arbitra history --clear`     | `false`      | Delete recorded history rows without clearing cached assessments                                    |
+| Command & Flag                | Default      | Description                                                                                                        |
+| ----------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------ |
+| `arbitra init --force`        | `false`      | Overwrite existing `arbitra.toml`, `.agents/traits/.gitignore`, and `SKILL.md`                                     |
+| `arbitra report [INCLUDE]...` | project root | Render cached findings (`--diff`, `--staged`, `--traits`, `--format`, `-o/--output`, `--fail-on`, default `never`) |
+| `arbitra list --json`         | `false`      | Output effective trait documents as JSON                                                                           |
+| `arbitra history --limit <N>` | `10`         | Show the latest `N` completed reviews                                                                              |
+| `arbitra history --json`      | `false`      | Emit JSON including per-file decisions, line ranges, revisions, and cache usage                                    |
+| `arbitra history --clear`     | `false`      | Delete recorded history rows without clearing cached assessments                                                   |

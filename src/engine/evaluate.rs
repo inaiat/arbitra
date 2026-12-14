@@ -222,12 +222,14 @@ impl CheckReport {
         }
         let canon_root =
             fs::canonicalize(project_root).unwrap_or_else(|_| project_root.to_path_buf());
-        for file in &self.files {
+        for (file_idx, file) in self.files.iter().enumerate() {
+            if file_idx > 0 {
+                let _ = writeln!(out);
+            }
             let display_path = Path::new(&file.path)
                 .strip_prefix(&canon_root)
                 .or_else(|_| Path::new(&file.path).strip_prefix(project_root))
                 .map_or_else(|_| file.path.clone(), |p| p.display().to_string());
-            let _ = writeln!(out, "{display_path}");
             for chunk in &file.chunks {
                 for finding in &chunk.findings {
                     let level = match finding.assessment.classification {
@@ -251,36 +253,42 @@ impl CheckReport {
                             start_line,
                             end_line,
                             ..
-                        } if start_line == end_line => format!("line {start_line}"),
+                        } if start_line == end_line => format!("{display_path}:{start_line}"),
                         Evidence::Verified {
                             start_line,
                             end_line,
                             ..
-                        } => format!("lines {start_line}–{end_line}"),
+                        } => format!("{display_path}:{start_line} (lines {start_line}–{end_line})"),
                         Evidence::Ambiguous => {
-                            format!("chunk at line {} (repeated quote)", chunk.start_line)
+                            format!(
+                                "{display_path}:{} (chunk, repeated quote)",
+                                chunk.review_start
+                            )
                         }
                         Evidence::Unmatched => {
-                            format!("chunk at line {} (quote not found)", chunk.start_line)
+                            format!(
+                                "{display_path}:{} (chunk, quote not found)",
+                                chunk.review_start
+                            )
                         }
                         Evidence::Unavailable => {
-                            format!("chunk at line {} (no quote)", chunk.start_line)
+                            format!("{display_path}:{} (chunk, no quote)", chunk.review_start)
                         }
                     };
                     let _ = writeln!(
                         out,
-                        "  {location}  [{level} {:.0}%]  {}",
+                        "{location}  [{level} {:.0}%]  {}",
                         prob * 100.0,
                         finding.trait_name
                     );
                     if let Some(rationale) = &finding.assessment.rationale {
-                        let _ = writeln!(out, "    {rationale}");
+                        let _ = writeln!(out, "  {rationale}");
                     }
                     if let Evidence::Verified { quote, .. } = &finding.assessment.evidence {
-                        let _ = writeln!(out, "    > {quote}");
+                        let _ = writeln!(out, "  > {quote}");
                     }
                     if let Some(suggestion) = &finding.assessment.suggestion {
-                        let _ = writeln!(out, "    Suggested change — {suggestion}");
+                        let _ = writeln!(out, "  Suggested change — {suggestion}");
                     }
                 }
             }
@@ -292,6 +300,11 @@ impl CheckReport {
             self.files.len()
         );
         out
+    }
+
+    /// Format as a self-contained interactive HTML report.
+    pub fn format_html(&self, project_root: &Path) -> String {
+        crate::engine::html::render_html(self, project_root)
     }
 
     /// Convert findings to SARIF 2.1.0 for CI / code-scanning integrations.
@@ -2010,7 +2023,7 @@ mod tests {
             report2.files[0].revision
         );
         let human = report2.format_human(dir.path());
-        assert!(human.contains("line 199  [VIOLATION"));
+        assert!(human.contains("src/bad.ts:199  [VIOLATION"));
         assert!(human.contains("Use the guard."));
         let chunk = &json!(report2)["files"][0]["chunks"][0];
         assert_eq!(chunk["startLine"], 1);

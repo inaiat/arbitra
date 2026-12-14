@@ -19,13 +19,17 @@ use crate::model::{
 
 pub const NESTED_ENV_VAR: &str = "ARBITRA_NESTED";
 
-fn cli_cache_id(
+pub(crate) fn cli_cache_id(
     provider: &str,
-    command: &str,
+    command: Option<&str>,
+    default_command: &str,
     model: Option<&str>,
     effort: Option<&str>,
 ) -> String {
-    let settings = json!([command, model, effort]);
+    let cmd = command
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(default_command);
+    let settings = json!([cmd, model, effort]);
     let hash = Sha256::digest(settings.to_string());
     format!(
         "{provider}:{}:{}",
@@ -55,7 +59,13 @@ impl CodexCliClient {
         let cmd = command
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| "codex".to_string());
-        let cache_model_id = cli_cache_id("codex", &cmd, model.as_deref(), effort.as_deref());
+        let cache_model_id = cli_cache_id(
+            "codex",
+            Some(&cmd),
+            "codex",
+            model.as_deref(),
+            effort.as_deref(),
+        );
         Self {
             command: cmd,
             model,
@@ -213,7 +223,13 @@ impl AgyCliClient {
         let cmd = command
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| "agy".to_string());
-        let cache_model_id = cli_cache_id("agy", &cmd, model.as_deref(), effort.as_deref());
+        let cache_model_id = cli_cache_id(
+            "agy",
+            Some(&cmd),
+            "agy",
+            model.as_deref(),
+            effort.as_deref(),
+        );
         Self {
             command: cmd,
             model,
@@ -433,7 +449,13 @@ impl ClaudeCliClient {
         let cmd = command
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| "claude".to_string());
-        let cache_model_id = cli_cache_id("claude", &cmd, model.as_deref(), effort.as_deref());
+        let cache_model_id = cli_cache_id(
+            "claude",
+            Some(&cmd),
+            "claude",
+            model.as_deref(),
+            effort.as_deref(),
+        );
         Self {
             command: cmd,
             model,

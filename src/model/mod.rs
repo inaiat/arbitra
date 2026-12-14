@@ -73,6 +73,50 @@ fn http_cache_id(provider: &str, model: &str, endpoint: &str, strict: bool) -> S
     format!("{provider}:{model}:{}", hex::encode(hash.finalize()))
 }
 
+/// Compute the cache model identifier for the configured decision model without
+/// constructing network clients or resolving credentials.
+pub fn decision_model_cache_id(loaded: &LoadedConfig) -> String {
+    let cfg = &loaded.config.decision_model;
+    match cfg.provider {
+        DecisionProvider::OpenaiCompatible => openai::OpenAiCompatibleClient::cache_id(
+            cfg.resolved_base_url(),
+            cfg.resolved_http_model(),
+            cfg.strict_json_schema,
+        ),
+        DecisionProvider::OpenrouterDecisions => {
+            decisions::DecisionsApiClient::openrouter_cache_id(
+                cfg.resolved_base_url(),
+                cfg.resolved_http_model(),
+            )
+        }
+        DecisionProvider::Typesafe => decisions::DecisionsApiClient::typesafe_cache_id(
+            cfg.resolved_base_url(),
+            cfg.resolved_http_model(),
+        ),
+        DecisionProvider::Codex => cli::cli_cache_id(
+            "codex",
+            cfg.command.as_deref(),
+            "codex",
+            cfg.resolved_cli_model(),
+            cfg.effort.as_deref(),
+        ),
+        DecisionProvider::Agy => cli::cli_cache_id(
+            "agy",
+            cfg.command.as_deref(),
+            "agy",
+            cfg.resolved_cli_model(),
+            cfg.effort.as_deref(),
+        ),
+        DecisionProvider::Claude => cli::cli_cache_id(
+            "claude",
+            cfg.command.as_deref(),
+            "claude",
+            cfg.resolved_cli_model(),
+            cfg.effort.as_deref(),
+        ),
+    }
+}
+
 pub fn build_decision_model(loaded: &LoadedConfig) -> Result<Arc<dyn DecisionModel>> {
     let cfg = &loaded.config.decision_model;
     match cfg.provider {
@@ -397,4 +441,44 @@ fn build_http_client(
         .default_headers(headers)
         .build()
         .map_err(|err| ArbitraError::Model(format!("failed to initialize HTTP client: {err}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use tempfile::TempDir;
+
+    use super::*;
+
+    #[test]
+    fn decision_model_cache_id_matches_built_model_id() {
+        let dir = TempDir::new().unwrap();
+        let cfg_path = dir.path().join("arbitra.toml");
+        // Works without credentials even for HTTP providers.
+        std::fs::write(
+            &cfg_path,
+            "[decision_model]\nprovider = \"typesafe\"\nmodel = \"jev-latest\"\n",
+        )
+        .unwrap();
+        let no_key = LoadedConfig::load(dir.path(), Some(&cfg_path)).unwrap();
+        assert!(decision_model_cache_id(&no_key).starts_with("typesafe:jev-latest:"));
+
+        std::fs::write(
+            dir.path().join(".env"),
+            "TYPESAFE_API_KEY=test\nOPENROUTER_API_KEY=test\nOPENAI_API_KEY=test\n",
+        )
+        .unwrap();
+        for toml in [
+            "[decision_model]\nprovider = \"codex\"\neffort = \"low\"\n",
+            "[decision_model]\nprovider = \"claude\"\nmodel = \"haiku\"\neffort = \"low\"\n",
+            "[decision_model]\nprovider = \"agy\"\neffort = \"low\"\n",
+            "[decision_model]\nprovider = \"openai-compatible\"\nbase_url = \"http://localhost:11434/v1\"\nmodel = \"qwen2.5-coder:14b\"\nstrict_json_schema = false\n",
+            "[decision_model]\nprovider = \"typesafe\"\nmodel = \"jev-latest\"\n",
+            "[decision_model]\nprovider = \"openrouter-decisions\"\nmodel = \"~typesafe/jev-latest\"\n",
+        ] {
+            std::fs::write(&cfg_path, toml).unwrap();
+            let loaded = LoadedConfig::load(dir.path(), Some(&cfg_path)).unwrap();
+            let built = build_decision_model(&loaded).unwrap();
+            assert_eq!(decision_model_cache_id(&loaded), built.model_id());
+        }
+    }
 }

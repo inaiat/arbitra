@@ -24,6 +24,16 @@ pub struct OpenAiCompatibleClient {
 }
 
 impl OpenAiCompatibleClient {
+    pub(crate) fn cache_id(base_url: &str, model: &str, strict_json_schema: bool) -> String {
+        let trimmed = base_url.trim_end_matches('/');
+        let endpoint = if trimmed.ends_with("/chat/completions") {
+            trimmed.to_string()
+        } else {
+            format!("{trimmed}/chat/completions")
+        };
+        http_cache_id("openai-compatible", model, &endpoint, strict_json_schema)
+    }
+
     pub fn new(
         client: reqwest::Client,
         base_url: &str,

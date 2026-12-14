@@ -90,6 +90,11 @@ pub enum CheckStatus {
     Findings,
 }
 
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
 pub struct CheckSummary {
@@ -101,6 +106,9 @@ pub struct CheckSummary {
     /// One assessment per eligible trait and source chunk, including cache hits.
     pub assessments: usize,
     pub cache_hits: usize,
+    /// Uncached assessments skipped during a cached-only report.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub pending_assessments: usize,
     pub model_calls: usize,
     pub elapsed_ms: u64,
     pub violations: usize,
@@ -171,17 +179,36 @@ impl CheckReport {
             summary.selected_traits,
             summary.assessments
         );
-        let _ = writeln!(
-            out,
-            "{} cached, {} model call(s), {} ms.",
-            summary.cache_hits, summary.model_calls, summary.elapsed_ms
-        );
+        if summary.pending_assessments > 0 {
+            let _ = writeln!(
+                out,
+                "{} cached, {} model call(s), {} pending (not yet cached), {} ms.",
+                summary.cache_hits,
+                summary.model_calls,
+                summary.pending_assessments,
+                summary.elapsed_ms
+            );
+        } else {
+            let _ = writeln!(
+                out,
+                "{} cached, {} model call(s), {} ms.",
+                summary.cache_hits, summary.model_calls, summary.elapsed_ms
+            );
+        }
+        let owned_message;
         let message = match summary.status {
             CheckStatus::NoTraits => {
                 "No checks ran. No traits were selected. Check the trait directories and filters."
             }
             CheckStatus::NoFiles => {
                 "No checks ran. No files matched the selection. Check paths and exclusions."
+            }
+            CheckStatus::NoEligibleFiles if summary.pending_assessments > 0 => {
+                owned_message = format!(
+                    "No cached assessments yet ({} pending). Run 'arbitra check' first.",
+                    summary.pending_assessments
+                );
+                &owned_message
             }
             CheckStatus::NoEligibleFiles => {
                 "No checks ran. All files were empty, binary or outside the selected traits' scope."
@@ -419,6 +446,165 @@ pub struct CheckContext<'a> {
     pub decision_model: Arc<dyn DecisionModel>,
 }
 
+pub struct ReportContext<'a> {
+    pub project_root: &'a Path,
+    pub cwd: &'a Path,
+    pub excludes: &'a [String],
+    pub exclude_gitignored: bool,
+    pub execution: &'a ExecutionConfig,
+    pub store: &'a TraitStore,
+    pub cache: &'a EvalCache,
+    pub model_id: &'a str,
+}
+
+fn select_target_files(
+    project_root: &Path,
+    cwd: &Path,
+    excludes: &[String],
+    exclude_gitignored: bool,
+    params: &CheckParams,
+) -> Result<BTreeMap<PathBuf, Option<String>>> {
+    if params.staged && params.diff_base.is_some() {
+        return Err(ArbitraError::Config(
+            "staged and diffBase are mutually exclusive".into(),
+        ));
+    }
+    if params.staged || params.diff_base.is_some() {
+        changed_files(
+            project_root,
+            cwd,
+            &params.include,
+            excludes,
+            exclude_gitignored,
+            params.diff_base.as_deref(),
+        )
+    } else {
+        Ok(select_files(
+            project_root,
+            cwd,
+            &params.include,
+            excludes,
+            exclude_gitignored,
+        )?
+        .into_iter()
+        .map(|p| (p, None))
+        .collect())
+    }
+}
+
+/// Build a report purely from cached assessments in SQLite without calling any model.
+pub fn report_cached(ctx: &ReportContext<'_>, params: &CheckParams) -> Result<CheckReport> {
+    let started = Instant::now();
+    let elapsed_ms = || u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    let selected_traits = resolve_selected_traits(ctx.store, params.trait_names.as_deref())?;
+    let files = select_target_files(
+        ctx.project_root,
+        ctx.cwd,
+        ctx.excludes,
+        ctx.exclude_gitignored,
+        params,
+    )?;
+    let mut summary = CheckSummary {
+        selected_files: files.len(),
+        selected_traits: selected_traits.len(),
+        ..CheckSummary::default()
+    };
+    if selected_traits.is_empty() || files.is_empty() {
+        if !selected_traits.is_empty() {
+            summary.status = CheckStatus::NoFiles;
+        }
+        summary.elapsed_ms = elapsed_ms();
+        return Ok(CheckReport {
+            summary,
+            ..CheckReport::default()
+        });
+    }
+
+    let canon_root =
+        fs::canonicalize(ctx.project_root).unwrap_or_else(|_| ctx.project_root.to_path_buf());
+    let mut checked_traits = HashSet::new();
+    let mut reports = Vec::new();
+    for (path, blob) in &files {
+        let prepared = prepare_file_inner(
+            path,
+            blob.as_deref(),
+            &canon_root,
+            ctx.project_root,
+            ctx.execution,
+            ctx.cache,
+            ctx.model_id,
+            &selected_traits,
+            params.circumstances.as_deref(),
+            false,
+        )
+        .map_err(|source| ArbitraError::CheckIncomplete {
+            path: path.clone(),
+            source: Box::new(source),
+        })?;
+        let Some(prepared) = prepared else {
+            continue;
+        };
+
+        let pending = prepared.assessments.saturating_sub(prepared.cache_hits);
+        summary.pending_assessments += pending;
+        if prepared.cache_hits == 0 {
+            continue;
+        }
+
+        summary.checked_files += 1;
+        summary.assessments += prepared.cache_hits;
+        summary.cache_hits += prepared.cache_hits;
+
+        let mut chunk_reports = Vec::new();
+        for prepared_chunk in prepared.chunks {
+            for trait_name in prepared_chunk.cached_assessments.keys() {
+                checked_traits.insert(trait_name.clone());
+            }
+            let (findings, _) = expand_chunk_findings(
+                prepared_chunk.cached_assessments,
+                &prepared_chunk.chunk,
+                false,
+            );
+            if !findings.is_empty() {
+                chunk_reports.push(ChunkReport {
+                    start_line: prepared_chunk.chunk.start_line,
+                    review_start: prepared_chunk.chunk.review_start,
+                    review_end: prepared_chunk.chunk.review_end,
+                    text: prepared_chunk.chunk.text,
+                    findings,
+                });
+            }
+        }
+        deduplicate_chunk_reports(&mut chunk_reports);
+        if !chunk_reports.is_empty() {
+            reports.push(FileReport {
+                path: prepared.abs_path_str,
+                revision: prepared.revision,
+                chunks: chunk_reports,
+            });
+        }
+    }
+
+    summary.checked_traits = checked_traits.len();
+    summary.status = if summary.assessments == 0 {
+        CheckStatus::NoEligibleFiles
+    } else if reports.is_empty() {
+        CheckStatus::Clean
+    } else {
+        CheckStatus::Findings
+    };
+    let mut report = CheckReport {
+        summary,
+        traits: selected_traits,
+        files: reports,
+    }
+    .compact();
+    report.summary.violations = report.violation_count();
+    report.summary.inconclusive = report.total_findings() - report.summary.violations;
+    report.summary.elapsed_ms = elapsed_ms();
+    Ok(report)
+}
+
 pub async fn check_traits(ctx: &CheckContext<'_>, params: &CheckParams) -> Result<CheckReport> {
     check_traits_with_progress(ctx, params, None).await
 }
@@ -431,32 +617,13 @@ pub async fn check_traits_with_progress(
     let started = Instant::now();
     let elapsed_ms = || u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     let selected_traits = resolve_selected_traits(ctx.store, params.trait_names.as_deref())?;
-    if params.staged && params.diff_base.is_some() {
-        return Err(ArbitraError::Config(
-            "staged and diffBase are mutually exclusive".into(),
-        ));
-    }
-    let files = if params.staged || params.diff_base.is_some() {
-        changed_files(
-            ctx.project_root,
-            ctx.cwd,
-            &params.include,
-            ctx.excludes,
-            ctx.exclude_gitignored,
-            params.diff_base.as_deref(),
-        )?
-    } else {
-        select_files(
-            ctx.project_root,
-            ctx.cwd,
-            &params.include,
-            ctx.excludes,
-            ctx.exclude_gitignored,
-        )?
-        .into_iter()
-        .map(|p| (p, None))
-        .collect()
-    };
+    let files = select_target_files(
+        ctx.project_root,
+        ctx.cwd,
+        ctx.excludes,
+        ctx.exclude_gitignored,
+        params,
+    )?;
     let mut summary = CheckSummary {
         selected_files: files.len(),
         selected_traits: selected_traits.len(),
@@ -739,7 +906,34 @@ fn prepare_file(
     traits: &[TraitDoc],
     circumstances: Option<&str>,
 ) -> Result<Option<PreparedFile>> {
-    let bytes = read_snapshot(ctx.project_root, path, blob)?;
+    prepare_file_inner(
+        path,
+        blob,
+        canon_root,
+        ctx.project_root,
+        ctx.execution,
+        ctx.cache,
+        ctx.decision_model.model_id(),
+        traits,
+        circumstances,
+        true,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn prepare_file_inner(
+    path: &Path,
+    blob: Option<&str>,
+    canon_root: &Path,
+    project_root: &Path,
+    execution: &ExecutionConfig,
+    cache: &EvalCache,
+    model_id: &str,
+    traits: &[TraitDoc],
+    circumstances: Option<&str>,
+    build_uncached_batches: bool,
+) -> Result<Option<PreparedFile>> {
+    let bytes = read_snapshot(project_root, path, blob)?;
     // Skip binary files gracefully.
     let Ok(text) = String::from_utf8(bytes) else {
         return Ok(None);
@@ -751,7 +945,7 @@ fn prepare_file(
     let ignored = parse_ignore_directives_for_path(path, &text);
     let rel_path = path
         .strip_prefix(canon_root)
-        .or_else(|_| path.strip_prefix(ctx.project_root))
+        .or_else(|_| path.strip_prefix(project_root))
         .unwrap_or(path);
     let mut applicable_traits = Vec::new();
     for t in traits {
@@ -776,21 +970,18 @@ fn prepare_file(
         }
         // Reserve space for the path, circumstances, location and review bounds.
         let overhead = serde_json::to_vec(&(&abs_path_str, circumstances))?.len() + 192;
-        ctx.execution
-            .max_batch_bytes
-            .saturating_sub(largest + overhead)
+        execution.max_batch_bytes.saturating_sub(largest + overhead)
     };
     let mut chunks = review_chunks(
         path,
         &text,
-        ctx.execution.chunk_lines,
-        ctx.execution.context_lines,
+        execution.chunk_lines,
+        execution.context_lines,
         budget,
     );
     chunks.retain(|chunk| !chunk.parts().1.trim().is_empty());
     let assessments = chunks.len() * applicable_traits.len();
 
-    let model_id = ctx.decision_model.model_id();
     let mut prepared_chunks = Vec::with_capacity(chunks.len());
     let mut total_cache_hits = 0;
     let mut total_model_calls = 0;
@@ -808,12 +999,12 @@ fn prepare_file(
                 &t.fingerprint(),
                 circumstances,
             );
-            if let Some(cached) = ctx.cache.get(&key)? {
+            if let Some(cached) = cache.get(&key)? {
                 let (findings, violations) = assessment_finding_counts(&cached);
                 cached_findings += findings;
                 cached_violations += violations;
                 cached_assessments.insert(t.name.clone(), (cached, true));
-            } else {
+            } else if build_uncached_batches {
                 uncached.push((t.clone(), key));
             }
         }
@@ -852,8 +1043,8 @@ fn prepare_file(
             let batches = build_batches(
                 &uncached,
                 base_bytes,
-                ctx.execution.max_traits_per_batch,
-                ctx.execution.max_batch_bytes,
+                execution.max_traits_per_batch,
+                execution.max_batch_bytes,
             )?;
             total_model_calls += batches.len();
             (Some(state), batches)
@@ -927,35 +1118,7 @@ async fn execute_prepared_file(
         }
     }
 
-    // A quote may include the alias declaration or just the call. Prefer a
-    // violation over uncertainty and then the range that owns the quoted action.
-    let mut winners = HashMap::new();
-    for (index, chunk) in chunk_reports.iter().enumerate() {
-        for finding in &chunk.findings {
-            if let Evidence::Verified { end_line, .. } = finding.assessment.evidence {
-                let rank = (
-                    finding.assessment.classification == Classification::Violation,
-                    (chunk.review_start..=chunk.review_end).contains(&end_line),
-                    index,
-                );
-                let best = winners
-                    .entry((finding.trait_name.clone(), end_line))
-                    .or_insert(rank);
-                *best = (*best).max(rank);
-            }
-        }
-    }
-    for (index, chunk) in chunk_reports.iter_mut().enumerate() {
-        chunk
-            .findings
-            .retain(|finding| match finding.assessment.evidence {
-                Evidence::Verified { end_line, .. } => {
-                    winners[&(finding.trait_name.clone(), end_line)].2 == index
-                }
-                _ => true,
-            });
-    }
-    chunk_reports.retain(|chunk| !chunk.findings.is_empty());
+    deduplicate_chunk_reports(&mut chunk_reports);
 
     Ok(FileEvaluation {
         cache_hits,
@@ -1098,10 +1261,28 @@ async fn execute_prepared_chunk(
         }
     }
 
+    let (findings, decisions) =
+        expand_chunk_findings(assessments, &chunk, ctx.execution.history_limit != 0);
+    Ok((
+        chunk,
+        ChunkEvaluation {
+            findings,
+            cache_hits,
+            model_calls,
+            decisions,
+        },
+    ))
+}
+
+fn expand_chunk_findings(
+    assessments: BTreeMap<String, (Assessment, bool)>,
+    chunk: &SourceChunk,
+    record_history: bool,
+) -> (Vec<Finding>, Vec<DecisionRecord>) {
     let mut findings = Vec::new();
     let mut decisions = Vec::new();
     for (trait_name, (mut assessment, cached)) in assessments {
-        if ctx.execution.history_limit != 0 {
+        if record_history {
             decisions.push(DecisionRecord {
                 trait_name: trait_name.clone(),
                 review_start_line: chunk.review_start,
@@ -1124,15 +1305,39 @@ async fn execute_prepared_chunk(
             });
         }
     }
-    Ok((
-        chunk,
-        ChunkEvaluation {
-            findings,
-            cache_hits,
-            model_calls,
-            decisions,
-        },
-    ))
+    (findings, decisions)
+}
+
+fn deduplicate_chunk_reports(chunk_reports: &mut Vec<ChunkReport>) {
+    // A quote may include the alias declaration or just the call. Prefer a
+    // violation over uncertainty and then the range that owns the quoted action.
+    let mut winners = HashMap::new();
+    for (index, chunk) in chunk_reports.iter().enumerate() {
+        for finding in &chunk.findings {
+            if let Evidence::Verified { end_line, .. } = finding.assessment.evidence {
+                let rank = (
+                    finding.assessment.classification == Classification::Violation,
+                    (chunk.review_start..=chunk.review_end).contains(&end_line),
+                    index,
+                );
+                let best = winners
+                    .entry((finding.trait_name.clone(), end_line))
+                    .or_insert(rank);
+                *best = (*best).max(rank);
+            }
+        }
+    }
+    for (index, chunk) in chunk_reports.iter_mut().enumerate() {
+        chunk
+            .findings
+            .retain(|finding| match finding.assessment.evidence {
+                Evidence::Verified { end_line, .. } => {
+                    winners[&(finding.trait_name.clone(), end_line)].2 == index
+                }
+                _ => true,
+            });
+    }
+    chunk_reports.retain(|chunk| !chunk.findings.is_empty());
 }
 
 type BatchItem = (TraitDoc, String, DecisionQuestion);
@@ -1984,5 +2189,116 @@ mod tests {
                     && plan.pending_assessments == 0
                     && plan.total_batches == 0
         ));
+    }
+
+    #[tokio::test]
+    async fn report_cached_reads_partial_and_full_cache_without_model_calls() {
+        let dir = TempDir::new().unwrap();
+        let traits_dir = dir.path().join(".agents/traits");
+        fs::create_dir_all(&traits_dir).unwrap();
+        fs::create_dir_all(dir.path().join("src")).unwrap();
+
+        let t1 = TraitDoc {
+            name: "no-manual-tag".to_string(),
+            subject: "Error tag checks".to_string(),
+            requirement: "Do not inspect _tag manually.".to_string(),
+            applicability: Some("TypeScript files.".to_string()),
+            purpose: "Use typed guards.".to_string(),
+            paths: Some(vec!["src/**/*.ts".to_string()]),
+            context: None,
+        };
+        fs::write(
+            traits_dir.join("no-manual-tag.md"),
+            t1.to_markdown().unwrap(),
+        )
+        .unwrap();
+        fs::write(
+            dir.path().join("src/bad.ts"),
+            "export const isErr = (x: any) => x._tag === 'Err';\n",
+        )
+        .unwrap();
+        fs::write(dir.path().join("src/good.ts"), "export const ok = 1;\n").unwrap();
+
+        let store = TraitStore::new(vec![traits_dir]).unwrap();
+        let cache = EvalCache::in_memory().unwrap();
+        let mock = Arc::new(MockDecision {
+            calls: AtomicUsize::new(0),
+            violate_pattern: "_tag ===".to_string(),
+            additional_evidence: Vec::new(),
+        });
+        let exec = ExecutionConfig::default();
+
+        let report_ctx = ReportContext {
+            project_root: dir.path(),
+            cwd: dir.path(),
+            excludes: &[],
+            exclude_gitignored: false,
+            execution: &exec,
+            store: &store,
+            cache: &cache,
+            model_id: mock.model_id(),
+        };
+        let all_params = CheckParams {
+            include: vec!["src/**/*.ts".to_string()],
+            diff_base: None,
+            staged: false,
+            circumstances: None,
+            trait_names: None,
+            project_root: None,
+        };
+
+        // Empty cache reports pending assessments without calling any model.
+        let empty = report_cached(&report_ctx, &all_params).unwrap();
+        assert_eq!(empty.summary.status, CheckStatus::NoEligibleFiles);
+        assert_eq!(empty.summary.assessments, 0);
+        assert_eq!(empty.summary.pending_assessments, 2);
+        assert!(
+            empty
+                .format_human(dir.path())
+                .contains("No cached assessments yet (2 pending)")
+        );
+
+        // Evaluate only bad.ts, then verify report_cached shows 1 cached finding + 1 pending.
+        let check_ctx = CheckContext {
+            project_root: dir.path(),
+            cwd: dir.path(),
+            excludes: &[],
+            exclude_gitignored: false,
+            execution: &exec,
+            store: &store,
+            cache: &cache,
+            decision_model: mock.clone(),
+        };
+        let only_bad = CheckParams {
+            include: vec!["src/bad.ts".to_string()],
+            ..all_params.clone()
+        };
+        check_traits(&check_ctx, &only_bad).await.unwrap();
+        assert_eq!(mock.calls.load(Ordering::SeqCst), 1);
+
+        let partial = report_cached(&report_ctx, &all_params).unwrap();
+        assert_eq!(partial.summary.status, CheckStatus::Findings);
+        assert_eq!(partial.summary.checked_files, 1);
+        assert_eq!(partial.summary.assessments, 1);
+        assert_eq!(partial.summary.cache_hits, 1);
+        assert_eq!(partial.summary.pending_assessments, 1);
+        assert_eq!(partial.summary.model_calls, 0);
+        assert_eq!(partial.violation_count(), 1);
+        assert!(
+            partial
+                .format_human(dir.path())
+                .contains("1 pending (not yet cached)")
+        );
+        assert_eq!(mock.calls.load(Ordering::SeqCst), 1);
+
+        // Evaluate good.ts too; report_cached now reports 0 pending and omits pending text.
+        check_traits(&check_ctx, &all_params).await.unwrap();
+        let full = report_cached(&report_ctx, &all_params).unwrap();
+        assert_eq!(full.summary.checked_files, 2);
+        assert_eq!(full.summary.assessments, 2);
+        assert_eq!(full.summary.pending_assessments, 0);
+        assert_eq!(full.violation_count(), 1);
+        assert!(!full.format_human(dir.path()).contains("pending"));
+        assert!(json!(full)["summary"].get("pendingAssessments").is_none());
     }
 }

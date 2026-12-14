@@ -15,12 +15,12 @@ use arbitra::config::{
     CONFIG_FILE_NAME, DEFAULT_CONFIG_TEMPLATE, LoadedConfig, STATE_DIR_NAME, STATE_GITIGNORE,
 };
 use arbitra::engine::evaluate::{
-    BatchProgress, CheckContext, CheckParams, CheckProgress, ProgressEvent,
-    check_traits_with_progress,
+    BatchProgress, CheckContext, CheckParams, CheckProgress, ProgressEvent, ReportContext,
+    check_traits_with_progress, report_cached,
 };
 use arbitra::error::Result;
 use arbitra::mcp::{McpState, serve_stdio};
-use arbitra::model::build_decision_model;
+use arbitra::model::{build_decision_model, decision_model_cache_id};
 use arbitra::store::TraitStore;
 
 const BUNDLED_SKILL: &str = include_str!("../skills/arbitra/SKILL.md");
@@ -82,6 +82,29 @@ enum Commands {
         /// Log every completed model batch on stderr.
         #[arg(short, long, conflicts_with = "quiet")]
         verbose: bool,
+    },
+    /// Show the current report from cached assessments in SQLite without calling any model.
+    Report {
+        /// Files or glob patterns to include (defaults to the entire project root).
+        include: Vec<String>,
+        /// Inspect cached results for working-tree changes and untracked files against HEAD or --diff=BASE.
+        #[arg(long, num_args=0..=1, require_equals=true, default_missing_value="HEAD", value_name="BASE", conflicts_with="staged")]
+        diff: Option<String>,
+        /// Inspect cached results for staged file contents, excluding unstaged edits.
+        #[arg(long)]
+        staged: bool,
+        /// Comma-separated subset of trait names to include.
+        #[arg(long, value_delimiter = ',')]
+        traits: Option<Vec<String>>,
+        /// Optional assessment context matching the cached check run.
+        #[arg(long)]
+        circumstances: Option<String>,
+        /// Output format.
+        #[arg(long, value_enum, default_value_t = OutputFormat::Human)]
+        format: OutputFormat,
+        /// Exit non-zero when cached findings meet this threshold.
+        #[arg(long, value_enum, default_value_t = FailOn::Never)]
+        fail_on: FailOn,
     },
     /// List stored traits across all configured trait directories.
     List {
@@ -235,6 +258,74 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                 FailOn::Never => false,
             };
 
+            Ok(if failed {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            })
+        }
+        Commands::Report {
+            mut include,
+            diff,
+            staged,
+            traits,
+            circumstances,
+            format,
+            fail_on,
+        } => {
+            let loaded = LoadedConfig::load(&cwd, cli.config.as_deref())?;
+            let store = TraitStore::with_lock_path(
+                loaded.resolved_trait_dirs(),
+                loaded.resolved_store_lock_path(),
+            )?;
+            let cache_path = loaded.resolved_cache_path();
+            let cache = if cache_path.exists() {
+                EvalCache::open(&cache_path)?
+            } else {
+                EvalCache::in_memory()?
+            };
+            let model_id = decision_model_cache_id(&loaded);
+            if include.is_empty() && diff.is_none() && !staged {
+                include.push(loaded.project_root.to_string_lossy().into_owned());
+            }
+
+            let ctx = ReportContext {
+                project_root: &loaded.project_root,
+                cwd: &cwd,
+                excludes: &loaded.config.excludes,
+                exclude_gitignored: loaded.config.exclude_gitignored,
+                execution: &loaded.config.execution,
+                store: &store,
+                cache: &cache,
+                model_id: &model_id,
+            };
+            let params = CheckParams {
+                include,
+                diff_base: diff,
+                staged,
+                circumstances,
+                trait_names: traits,
+                project_root: None,
+            };
+
+            let report = report_cached(&ctx, &params)?;
+            match format {
+                OutputFormat::Human => print!("{}", report.format_human(&loaded.project_root)),
+                OutputFormat::Json => println!("{}", serde_json::to_string_pretty(&report)?),
+                OutputFormat::Sarif => {
+                    let sarif = report.to_sarif(&loaded.project_root);
+                    println!("{}", serde_json::to_string_pretty(&sarif)?);
+                }
+            }
+
+            if !matches!(fail_on, FailOn::Never) && report.summary.assessments == 0 {
+                return Ok(ExitCode::from(2));
+            }
+            let failed = match fail_on {
+                FailOn::Violation => report.violation_count() > 0,
+                FailOn::Any => report.total_findings() > 0,
+                FailOn::Never => false,
+            };
             Ok(if failed {
                 ExitCode::FAILURE
             } else {

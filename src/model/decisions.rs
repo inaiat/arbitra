@@ -16,10 +16,19 @@ pub struct DecisionsApiClient {
 }
 
 impl DecisionsApiClient {
-    /// Build a client targeting `OpenRouter`'s Decisions API (`POST /api/alpha/decisions`).
-    pub fn openrouter(client: reqwest::Client, base_url: &str, model: String) -> Self {
+    pub(crate) fn openrouter_cache_id(base_url: &str, model: &str) -> String {
+        let endpoint = Self::openrouter_endpoint(base_url);
+        http_cache_id("openrouter-decisions", model, &endpoint, false)
+    }
+
+    pub(crate) fn typesafe_cache_id(base_url: &str, model: &str) -> String {
+        let endpoint = Self::typesafe_endpoint(base_url);
+        http_cache_id("typesafe", model, &endpoint, false)
+    }
+
+    fn openrouter_endpoint(base_url: &str) -> String {
         let trimmed = base_url.trim_end_matches('/');
-        let endpoint = if trimmed.ends_with("/decisions") {
+        if trimmed.ends_with("/decisions") {
             trimmed.to_string()
         } else if let Some(prefix) = trimmed.strip_suffix("/v1") {
             format!("{prefix}/alpha/decisions")
@@ -27,7 +36,23 @@ impl DecisionsApiClient {
             format!("{trimmed}/decisions")
         } else {
             format!("{trimmed}/alpha/decisions")
-        };
+        }
+    }
+
+    fn typesafe_endpoint(base_url: &str) -> String {
+        let trimmed = base_url.trim_end_matches('/');
+        if trimmed.ends_with("/systemone") {
+            trimmed.to_string()
+        } else if trimmed.ends_with("/v1") {
+            format!("{trimmed}/systemone")
+        } else {
+            format!("{trimmed}/v1/systemone")
+        }
+    }
+
+    /// Build a client targeting `OpenRouter`'s Decisions API (`POST /api/alpha/decisions`).
+    pub fn openrouter(client: reqwest::Client, base_url: &str, model: String) -> Self {
+        let endpoint = Self::openrouter_endpoint(base_url);
         let cache_model_id = http_cache_id("openrouter-decisions", &model, &endpoint, false);
         Self {
             client,
@@ -39,14 +64,7 @@ impl DecisionsApiClient {
 
     /// Build a client targeting `TypeSafe` AI's native System One API (`POST /v1/systemone`, e.g. `jev-latest`).
     pub fn typesafe(client: reqwest::Client, base_url: &str, model: String) -> Self {
-        let trimmed = base_url.trim_end_matches('/');
-        let endpoint = if trimmed.ends_with("/systemone") {
-            trimmed.to_string()
-        } else if trimmed.ends_with("/v1") {
-            format!("{trimmed}/systemone")
-        } else {
-            format!("{trimmed}/v1/systemone")
-        };
+        let endpoint = Self::typesafe_endpoint(base_url);
         let cache_model_id = http_cache_id("typesafe", &model, &endpoint, false);
         Self {
             client,

@@ -1,0 +1,475 @@
+{
+  "$defs": {
+    "DecisionModelConfig": {
+      "additionalProperties": false,
+      "description": "Configuration for `[decision_model]`.",
+      "properties": {
+        "api_key_env": {
+          "default": null,
+          "description": "Name of the environment variable containing the Bearer token for HTTP providers.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "base_url": {
+          "default": null,
+          "description": "Optional HTTP base URL override (for `openai-compatible`, `typesafe`, or `openrouter-decisions`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "command": {
+          "default": null,
+          "description": "Optional executable path override for CLI providers (`codex`, `agy`, `claude`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "effort": {
+          "default": null,
+          "description": "Optional reasoning effort passed to CLI providers (e.g. `low`, `medium`, `high`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "headers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Extra HTTP headers with `${VAR_NAME}` placeholder expansion from process env or project `.env`.",
+          "type": "object"
+        },
+        "model": {
+          "default": null,
+          "description": "Model identifier; optional for CLI providers (`codex`, `agy`, `claude`) to use the CLI default.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider": {
+          "$ref": "#/$defs/DecisionProvider",
+          "default": "codex",
+          "description": "Decision model provider."
+        },
+        "strict_json_schema": {
+          "default": true,
+          "description": "Send strict `json_schema` `response_format` on `openai-compatible` endpoints (`false` falls back to `json_object`).",
+          "type": "boolean"
+        },
+        "timeout_secs": {
+          "default": 120,
+          "description": "Request or subprocess timeout in seconds (`>= 1`).",
+          "format": "uint64",
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "DecisionProvider": {
+      "description": "Supported backend providers for `[decision_model]` and `[fast_decision_model]`.",
+      "oneOf": [
+        {
+          "const": "openai-compatible",
+          "description": "Any OpenAI-compatible HTTP chat-completions gateway (OpenAI, Ollama, vLLM, OpenRouter chat, corporate proxies).",
+          "type": "string"
+        },
+        {
+          "const": "openrouter-decisions",
+          "description": "OpenRouter Decisions API (e.g. `~typesafe/jev-latest`).",
+          "type": "string"
+        },
+        {
+          "const": "typesafe",
+          "description": "Native TypeSafe AI System One Decisions API (`https://api.typesafe.ai/v1/systemone`).",
+          "type": "string"
+        },
+        {
+          "const": "codex",
+          "description": "Local Codex CLI (`codex login` SSO, zero API keys).",
+          "type": "string"
+        },
+        {
+          "const": "agy",
+          "description": "Local Antigravity CLI (`agy login` SSO, zero API keys).",
+          "type": "string"
+        },
+        {
+          "const": "claude",
+          "description": "Local Claude Code CLI (`claude` login/SSO, zero API keys).",
+          "type": "string"
+        }
+      ]
+    },
+    "ExecutionConfig": {
+      "additionalProperties": false,
+      "description": "Chunking, batching, concurrency, history, and SQLite cache settings.",
+      "properties": {
+        "cache_path": {
+          "default": ".arbitra/cache.sqlite",
+          "description": "SQLite file path for cached assessments and run history (resolved relative to project root).",
+          "type": "string"
+        },
+        "chunk_lines": {
+          "default": 200,
+          "description": "Target review lines per chunk before Tree-sitter boundary alignment (`>= 1`).",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "context_lines": {
+          "default": 12,
+          "description": "Neighboring lines per side (`contextBefore`/`contextAfter`) and line cap for distant `source.bindings` (`0` disables both).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "decision_concurrency": {
+          "default": 4,
+          "description": "Maximum concurrent decision-model batch requests (`>= 1`).",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "history_limit": {
+          "default": 100,
+          "description": "Maximum completed reviews retained in `check_history` (`0` disables history recording).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_batch_bytes": {
+          "default": 24000,
+          "description": "Byte budget for serialized chunk payload plus trait questions (`>= 1024`).",
+          "format": "uint",
+          "minimum": 1024,
+          "type": "integer"
+        },
+        "max_traits_per_batch": {
+          "default": 16,
+          "description": "Maximum uncached traits grouped into a single model call per chunk (`>= 1`).",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "FastDecisionModelConfig": {
+      "additionalProperties": false,
+      "description": "Optional fast-tier decision model configuration for atomic traits marked `tier: fast`.",
+      "properties": {
+        "api_key_env": {
+          "default": null,
+          "description": "Name of the environment variable containing the Bearer token (falls back to `decision_model` if unset).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "base_url": {
+          "default": null,
+          "description": "Optional HTTP base URL override.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "command": {
+          "default": null,
+          "description": "Optional executable path override for CLI providers.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "concurrency": {
+          "default": null,
+          "description": "Optional concurrency override for fast-tier calls (defaults to `execution.decision_concurrency`; `>= 1`).",
+          "format": "uint",
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "effort": {
+          "default": null,
+          "description": "Optional reasoning effort passed to CLI providers.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "enabled": {
+          "default": true,
+          "description": "Enable routing `tier: fast` traits to this model. Set `false` to disable without removing settings.",
+          "type": "boolean"
+        },
+        "headers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Extra HTTP headers with `${VAR_NAME}` placeholder expansion.",
+          "type": "object"
+        },
+        "model": {
+          "default": null,
+          "description": "Model identifier (defaults to `~typesafe/jev-latest` for `openrouter-decisions`, `jev-latest` for `typesafe`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider": {
+          "$ref": "#/$defs/DecisionProvider",
+          "default": "openrouter-decisions",
+          "description": "Fast-tier decision provider (defaults to `openrouter-decisions`)."
+        },
+        "strict_json_schema": {
+          "default": true,
+          "description": "Send strict `json_schema` `response_format` on `openai-compatible` endpoints.",
+          "type": "boolean"
+        },
+        "timeout_secs": {
+          "default": 120,
+          "description": "Request or subprocess timeout in seconds (`>= 1`).",
+          "format": "uint64",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "verify_findings": {
+          "default": true,
+          "description": "Confirm every fast-tier `violation` / `inconclusive` with `decision_model` to clear false positives and attach quotes, line spans, rationales, and suggestions.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "LanguageModelConfig": {
+      "additionalProperties": false,
+      "description": "Configuration for `[language_model]` (trait decomposition and reconciliation).",
+      "properties": {
+        "api_key_env": {
+          "default": null,
+          "description": "Name of the environment variable containing the Bearer token for HTTP providers.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "base_url": {
+          "default": null,
+          "description": "Optional HTTP base URL override (for `openai-compatible`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "command": {
+          "default": null,
+          "description": "Optional executable path override for CLI providers (`codex`, `agy`, `claude`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "effort": {
+          "default": null,
+          "description": "Optional reasoning effort passed to CLI providers (e.g. `low`, `medium`, `high`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "headers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Extra HTTP headers with `${VAR_NAME}` placeholder expansion from process env or project `.env`.",
+          "type": "object"
+        },
+        "model": {
+          "default": null,
+          "description": "Model identifier; optional for CLI providers (`codex`, `agy`, `claude`) to use the CLI default.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider": {
+          "$ref": "#/$defs/LanguageProvider",
+          "default": "codex",
+          "description": "Language model provider."
+        },
+        "strict_json_schema": {
+          "default": true,
+          "description": "Send strict `json_schema` `response_format` on `openai-compatible` endpoints.",
+          "type": "boolean"
+        },
+        "timeout_secs": {
+          "default": 120,
+          "description": "Request or subprocess timeout in seconds (`>= 1`).",
+          "format": "uint64",
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "LanguageProvider": {
+      "description": "Supported backend providers for `[language_model]` (trait decomposition and synthesis).",
+      "oneOf": [
+        {
+          "const": "openai-compatible",
+          "description": "Any OpenAI-compatible HTTP chat-completions gateway.",
+          "type": "string"
+        },
+        {
+          "const": "codex",
+          "description": "Local Codex CLI (`codex login` SSO, zero API keys).",
+          "type": "string"
+        },
+        {
+          "const": "agy",
+          "description": "Local Antigravity CLI (`agy login` SSO, zero API keys).",
+          "type": "string"
+        },
+        {
+          "const": "claude",
+          "description": "Local Claude Code CLI (`claude` login/SSO, zero API keys).",
+          "type": "string"
+        }
+      ]
+    },
+    "SecurityConfig": {
+      "additionalProperties": false,
+      "description": "Outbound HTTP endpoint allowlist configuration.",
+      "properties": {
+        "allowed_hosts": {
+          "default": [],
+          "description": "Allowed hostnames or wildcard patterns (e.g. `*.corp.local`) for HTTP model endpoints; enforced alongside `ARBITRA_ALLOWED_HOSTS`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$id": "https://inaiat.github.io/arbitra/schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Top-level Arbitra project configuration (`arbitra.toml`, `arbitra.jsonc`, or `arbitra.json`).",
+  "properties": {
+    "$schema": {
+      "description": "Optional JSON Schema URI for editor autocomplete and validation (JSON/JSONC).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "decision_model": {
+      "$ref": "#/$defs/DecisionModelConfig",
+      "default": {
+        "api_key_env": null,
+        "base_url": null,
+        "command": null,
+        "effort": null,
+        "headers": {},
+        "model": null,
+        "provider": "codex",
+        "strict_json_schema": true,
+        "timeout_secs": 120
+      },
+      "description": "Primary decision model used to evaluate code chunks against traits and classify trait relationships."
+    },
+    "exclude_gitignored": {
+      "default": true,
+      "description": "Skip untracked gitignored files while still recovering tracked files via `git ls-files`.",
+      "type": "boolean"
+    },
+    "excludes": {
+      "default": [
+        "**/dist/**",
+        "**/target/**",
+        "**/coverage/**",
+        "**/node_modules/**",
+        "**/.arbitra/**"
+      ],
+      "description": "Additional glob patterns always excluded from checks (`.git`, `.worktrees`, and `.arbitra` are always excluded).",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "execution": {
+      "$ref": "#/$defs/ExecutionConfig",
+      "default": {
+        "cache_path": ".arbitra/cache.sqlite",
+        "chunk_lines": 200,
+        "context_lines": 12,
+        "decision_concurrency": 4,
+        "history_limit": 100,
+        "max_batch_bytes": 24000,
+        "max_traits_per_batch": 16
+      },
+      "description": "Chunking, concurrency, history, and SQLite cache settings."
+    },
+    "fast_decision_model": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FastDecisionModelConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional fast-tier decision model for atomic traits marked `tier: fast` (falls back transparently to `decision_model`)."
+    },
+    "language_model": {
+      "$ref": "#/$defs/LanguageModelConfig",
+      "default": {
+        "api_key_env": null,
+        "base_url": null,
+        "command": null,
+        "effort": null,
+        "headers": {},
+        "model": null,
+        "provider": "codex",
+        "strict_json_schema": true,
+        "timeout_secs": 120
+      },
+      "description": "Language model used to decompose compound traits and synthesize reconciled Markdown during `derive_trait`."
+    },
+    "security": {
+      "$ref": "#/$defs/SecurityConfig",
+      "default": {
+        "allowed_hosts": []
+      },
+      "description": "Outbound HTTP endpoint security policies."
+    },
+    "trait_dirs": {
+      "default": [
+        ".agents/traits"
+      ],
+      "description": "Ordered trait directories; later entries override earlier ones by name and the last entry is writable.",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "type": "array"
+    }
+  },
+  "title": "Arbitra Configuration",
+  "type": "object"
+}

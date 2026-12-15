@@ -740,6 +740,7 @@ ${loaderEntries.join("\n")}
   const publicDir = join(websiteDir, "public");
   mkdirSync(publicDir, { recursive: true });
   copyFileSync(join(repoRoot, "llms.txt"), join(publicDir, "llms.txt"));
+  copyFileSync(join(repoRoot, "schema.json"), join(publicDir, "schema.json"));
 
   console.log(
     `Built Arbitra docs content: ${ALL_PAGES.length} pages, ${configCount} config keys, ${cliCount} CLI entries, ${mcpCount} MCP params, ${searchIndex.length} search entries.`,

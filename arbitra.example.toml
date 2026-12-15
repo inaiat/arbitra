@@ -1,3 +1,4 @@
+#:schema https://inaiat.github.io/arbitra/schema.json
 # Directories containing trait Markdown files (later entries override earlier ones by name).
 trait_dirs = [".agents/traits"]
 

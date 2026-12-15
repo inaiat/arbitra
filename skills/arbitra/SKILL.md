@@ -133,8 +133,9 @@ to silence a finding.
 
 ## CLI Reference
 
-- `arbitra init` — initialize `arbitra.toml`, `.agents/traits/`, `.arbitra/.gitignore`, and bundled skills (`arbitra` + `arbitra-prune`)
-- `arbitra validate` — validate `arbitra.toml` (including optional `[fast_decision_model]`), endpoint allowlists, and stored traits
+- `arbitra init [--format toml|jsonc|json]` — initialize `arbitra.{toml,jsonc,json}`, `.agents/traits/`, `.arbitra/.gitignore`, and bundled skills (`arbitra` + `arbitra-prune`)
+- `arbitra validate` — validate `arbitra.{toml,jsonc,json}` (including optional `[fast_decision_model]`), endpoint allowlists, and stored traits
+- `arbitra schema` — print the JSON Schema covering `arbitra.toml`, `arbitra.jsonc`, and `arbitra.json`
 - `arbitra check <paths/globs>` / `arbitra check --diff` / `arbitra check --staged` — evaluate code (`--format human|json|sarif|html`, `-o <path>`)
 - `arbitra report` — render the current report offline from cached SQLite assessments (`--format human|json|sarif|html`, `-o <path>`)
 - `arbitra list` — list stored traits across configured layers (tagging `tier: fast` traits)

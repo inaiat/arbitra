@@ -150,6 +150,7 @@ function stageMainPackage(outRoot, version) {
   chmodSync(join(pkgDir, "bin/arbitra.mjs"), 0o755);
   cpSync(join(root, "npm/arbitra/index.mjs"), join(pkgDir, "index.mjs"));
   cpSync(join(root, "npm/arbitra/index.d.ts"), join(pkgDir, "index.d.ts"));
+  cpSync(join(root, "schema.json"), join(pkgDir, "schema.json"));
   cpSync(join(root, "skills/arbitra/SKILL.md"), join(pkgDir, "skills/arbitra/SKILL.md"));
   cpSync(
     join(root, "skills/arbitra-prune/SKILL.md"),

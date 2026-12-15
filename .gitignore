@@ -10,3 +10,4 @@
 /website/dist
 /website/src/generated
 /website/public/llms.txt
+/website/public/schema.json

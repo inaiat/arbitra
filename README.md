@@ -8,7 +8,7 @@
 
 ## Highlights
 
-- **Single native binary** — works in any repository (TypeScript, Rust, Go, Python, …) with declarative `arbitra.toml` configuration.
+- **Single native binary** — works in any repository (TypeScript, Rust, Go, Python, …) with declarative `arbitra.toml`, `arbitra.jsonc`, or `arbitra.json` configuration backed by a published JSON Schema (`https://inaiat.github.io/arbitra/schema.json` and `arbitra schema`).
 - **Zero-API-key SSO backends** — delegate structured evaluation/reconciliation directly to your authenticated **`codex`** (`codex login`), **`agy`** (`agy login`), or **`claude`** (Claude Code) CLI using native JSON Schema outputs and automatic anti-recursion guards (`ARBITRA_NESTED=1`).
 - **Native Decision Models & optional two-stage fast tier** — supports **TypeSafe AI Jev** directly (`provider = "typesafe"` → `api.typesafe.ai/v1/systemone`), `openrouter-decisions` (`~typesafe/jev-latest`), and any `openai-compatible` endpoint (OpenAI, Ollama, vLLM, Gemini, OpenRouter chat, corporate LLM gateways), with custom headers and `security.allowed_hosts` (`ARBITRA_ALLOWED_HOSTS`). Configure `[fast_decision_model]` with `verify_findings = true` to screen atomic `tier: fast` traits in milliseconds and escalate only findings to `[decision_model]` for exact evidence and fix suggestions (falling back gracefully when no fast API key is set).
 - **Multi-repo global MCP server with native form elicitation** — supports MCP `elicitation/create` forms (with automatic fallback to `ApprovalRequired` + `RevisionRequired` for clients without elicitation) and `projectRoot` / absolute-path inference so one global MCP entry in Codex, Antigravity, or Claude Code works seamlessly across all your repositories.
@@ -139,9 +139,11 @@ File-scoped exceptions (leading comment lines only):
 // traits-ignore-file colocate-small-domain-errors: Also supported for compatibility.
 ```
 
-## Configuration (`arbitra.toml`)
+## Configuration (`arbitra.toml` / `arbitra.jsonc` / `arbitra.json`)
 
-With no configuration file, Arbitra now uses the same Codex CLI defaults as `arbitra init`. If you previously relied on the implicit OpenRouter setup, set `provider = "openai-compatible"` in both model sections. Run `arbitra validate` to inspect the effective providers. The MCP server reloads TOML changes on the next call.
+Arbitra auto-discovers `arbitra.toml`, `arbitra.jsonc` (comments + trailing commas), or `arbitra.json` — all validated by a single JSON Schema (`https://inaiat.github.io/arbitra/schema.json`, bundled at `node_modules/arbitra/schema.json`, or printed via `arbitra schema`). Unknown keys are rejected to catch typos immediately. Run `arbitra init --format jsonc` to scaffold a JSONC config.
+
+With no configuration file, Arbitra uses the same Codex CLI defaults as `arbitra init`. If you previously relied on the implicit OpenRouter setup, set `provider = "openai-compatible"` in both model sections. Run `arbitra validate` to inspect the effective providers. The MCP server reloads config changes on the next call.
 
 Cache entries distinguish providers, endpoint hosts and paths, model names, structured output mode, CLI commands and reasoning effort. Pin the model to a revision when available. Run `arbitra cache clear` when the provider changes the model behind an unchanged alias or when routing changes only through headers.
 

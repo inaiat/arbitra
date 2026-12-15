@@ -4,20 +4,21 @@
 arbitra [--config <PATH>] <COMMAND>
 ```
 
-The global `--config <PATH>` option points to an explicit `arbitra.toml`. When omitted, Arbitra discovers `arbitra.toml` upward from the current working directory (falling back to the Git root).
+The global `--config <PATH>` option points to an explicit `arbitra.toml`, `arbitra.jsonc`, or `arbitra.json`. When omitted, Arbitra discovers the config file upward from the current working directory (falling back to the Git root).
 
 ## Subcommands
 
-| Command               | Summary                                                                                                              |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `arbitra init`        | Initialize `arbitra.toml`, `.agents/traits/`, `.arbitra/.gitignore`, and bundled skills (`arbitra`, `arbitra-prune`) |
-| `arbitra mcp`         | Run the bidirectional JSON-RPC 2.0 MCP server over stdio (`derive_trait`, `check_traits`)                            |
-| `arbitra check`       | Evaluate files, globs, Git working-tree diffs, or staged blobs against stored traits                                 |
-| `arbitra report`      | Render the current report directly from cached SQLite assessments without calling any model                          |
-| `arbitra list`        | List effective stored traits across all configured `trait_dirs` layers (marking `tier: fast` traits)                 |
-| `arbitra validate`    | Validate `arbitra.toml` (including `[fast_decision_model]`), host allowlists, `.env`, and every trait file           |
-| `arbitra history`     | Inspect or clear recent local review summaries and per-file decisions                                                |
-| `arbitra cache clear` | Delete all cached evaluation assessments from SQLite                                                                 |
+| Command               | Summary                                                                                                                           |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `arbitra init`        | Initialize `arbitra.{toml,jsonc,json}`, `.agents/traits/`, `.arbitra/.gitignore`, and bundled skills (`arbitra`, `arbitra-prune`) |
+| `arbitra mcp`         | Run the bidirectional JSON-RPC 2.0 MCP server over stdio (`derive_trait`, `check_traits`)                                         |
+| `arbitra check`       | Evaluate files, globs, Git working-tree diffs, or staged blobs against stored traits                                              |
+| `arbitra report`      | Render the current report directly from cached SQLite assessments without calling any model                                       |
+| `arbitra list`        | List effective stored traits across all configured `trait_dirs` layers (marking `tier: fast` traits)                              |
+| `arbitra validate`    | Validate `arbitra.{toml,jsonc,json}` (including `[fast_decision_model]`), host allowlists, `.env`, and every trait file           |
+| `arbitra schema`      | Print the canonical JSON Schema (Draft 2020-12) covering `arbitra.toml`, `arbitra.jsonc`, and `arbitra.json`                      |
+| `arbitra history`     | Inspect or clear recent local review summaries and per-file decisions                                                             |
+| `arbitra cache clear` | Delete all cached evaluation assessments from SQLite                                                                              |
 
 ## `arbitra check` options
 
@@ -45,7 +46,8 @@ The global `--config <PATH>` option points to an explicit `arbitra.toml`. When o
 
 | Command & Flag                | Default      | Description                                                                                                        |
 | ----------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------ |
-| `arbitra init --force`        | `false`      | Overwrite existing `arbitra.toml`, `.arbitra/.gitignore`, and bundled `SKILL.md` files                             |
+| `arbitra init --format <FMT>` | `toml`       | Config format to generate: `toml` (`arbitra.toml`), `jsonc` (`arbitra.jsonc`), or `json` (`arbitra.json`)          |
+| `arbitra init --force`        | `false`      | Overwrite existing config file, `.arbitra/.gitignore`, and bundled `SKILL.md` files                                |
 | `arbitra report [INCLUDE]...` | project root | Render cached findings (`--diff`, `--staged`, `--traits`, `--format`, `-o/--output`, `--fail-on`, default `never`) |
 | `arbitra list --json`         | `false`      | Output effective trait documents as JSON                                                                           |
 | `arbitra history --limit <N>` | `10`         | Show the latest `N` completed reviews                                                                              |

@@ -26,13 +26,15 @@ Run `arbitra init` at the root of your project:
 
 ```sh
 arbitra init
+# Or generate JSONC / JSON with built-in $schema autocomplete:
+# arbitra init --format jsonc
 ```
 
 This creates:
 
 | Path                                    | Purpose                                                                        |
 | --------------------------------------- | ------------------------------------------------------------------------------ |
-| `arbitra.toml`                          | Provider, exclusion, chunking, cache, and host-allowlist settings              |
+| `arbitra.toml` (or `.jsonc` / `.json`)  | Provider, exclusion, chunking, cache, and host-allowlist settings with schema  |
 | `.agents/traits/`                       | Clean directory for version-controlled Markdown traits only                    |
 | `.arbitra/`                             | Auto-gitignored local state directory for SQLite cache, run history, and locks |
 | `.agents/skills/arbitra/SKILL.md`       | Proactive preference capture & code review skill for coding agents             |

@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::env;
 use std::ffi::OsStr;
@@ -5,15 +6,98 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
 use crate::error::{ArbitraError, Result};
 
 pub const CONFIG_FILE_NAME: &str = "arbitra.toml";
+pub const CONFIG_FILE_NAMES: &[&str] = &["arbitra.toml", "arbitra.jsonc", "arbitra.json"];
+pub const CONFIG_SCHEMA_URL: &str = "https://inaiat.github.io/arbitra/schema.json";
 pub const STATE_DIR_NAME: &str = ".arbitra";
 pub const STATE_GITIGNORE: &str = "# Automatically created by arbitra.\n*\n";
 pub const DEFAULT_CONFIG_TEMPLATE: &str = include_str!("../arbitra.example.toml");
+pub const DEFAULT_CONFIG_JSONC_TEMPLATE: &str = r#"{
+  "$schema": "https://inaiat.github.io/arbitra/schema.json",
+  // Directories containing trait Markdown files (later entries override earlier ones by name).
+  "trait_dirs": [".agents/traits"],
+  // Additional glob patterns excluded from checks (gitignored files are excluded by default).
+  "excludes": [
+    "**/dist/**",
+    "**/target/**",
+    "**/coverage/**",
+    "**/node_modules/**",
+    "**/.arbitra/**",
+  ],
+  "exclude_gitignored": true,
+  "execution": {
+    "decision_concurrency": 4,
+    "max_traits_per_batch": 16,
+    "max_batch_bytes": 24000,
+    "chunk_lines": 200,
+    // Extra lines per side and up to this many earlier import or alias lines (0 disables both).
+    "context_lines": 12,
+    // Local review summaries and per-range decisions (0 disables new records).
+    "history_limit": 100,
+    "cache_path": ".arbitra/cache.sqlite",
+  },
+  "decision_model": {
+    "provider": "codex",
+    // "model": "gpt-5.4-mini",
+    // "effort": "low",
+  },
+  // Optional two-stage fast tier for atomic traits marked `tier: fast`:
+  // "fast_decision_model": {
+  //   "enabled": true,
+  //   "provider": "openrouter-decisions",
+  //   "model": "~typesafe/jev-latest",
+  //   "api_key_env": "OPENROUTER_API_KEY",
+  //   "concurrency": 16,
+  //   "verify_findings": true,
+  // },
+  "language_model": {
+    "provider": "codex",
+  },
+  "security": {
+    // Optional host allowlist for HTTP providers (also configurable via ARBITRA_ALLOWED_HOSTS).
+    "allowed_hosts": [],
+  },
+}
+"#;
+pub const DEFAULT_CONFIG_JSON_TEMPLATE: &str = r#"{
+  "$schema": "https://inaiat.github.io/arbitra/schema.json",
+  "trait_dirs": [
+    ".agents/traits"
+  ],
+  "excludes": [
+    "**/dist/**",
+    "**/target/**",
+    "**/coverage/**",
+    "**/node_modules/**",
+    "**/.arbitra/**"
+  ],
+  "exclude_gitignored": true,
+  "execution": {
+    "decision_concurrency": 4,
+    "max_traits_per_batch": 16,
+    "max_batch_bytes": 24000,
+    "chunk_lines": 200,
+    "context_lines": 12,
+    "history_limit": 100,
+    "cache_path": ".arbitra/cache.sqlite"
+  },
+  "decision_model": {
+    "provider": "codex"
+  },
+  "language_model": {
+    "provider": "codex"
+  },
+  "security": {
+    "allowed_hosts": []
+  }
+}
+"#;
 pub const ALLOWED_HOSTS_ENV: &str = "ARBITRA_ALLOWED_HOSTS";
 
 /// Create `dir` (and parents) and ensure a `.arbitra` state directory carries a
@@ -37,23 +121,37 @@ pub(crate) fn ensure_state_dir(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+/// Top-level Arbitra project configuration (`arbitra.toml`, `arbitra.jsonc`, or `arbitra.json`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
 pub struct Config {
+    /// Optional JSON Schema URI for editor autocomplete and validation (JSON/JSONC).
+    #[serde(rename = "$schema", default, skip_serializing_if = "Option::is_none")]
+    pub schema: Option<String>,
+    /// Ordered trait directories; later entries override earlier ones by name and the last entry is writable.
+    #[schemars(length(min = 1))]
     pub trait_dirs: Vec<PathBuf>,
+    /// Additional glob patterns always excluded from checks (`.git`, `.worktrees`, and `.arbitra` are always excluded).
     pub excludes: Vec<String>,
+    /// Skip untracked gitignored files while still recovering tracked files via `git ls-files`.
     pub exclude_gitignored: bool,
+    /// Chunking, concurrency, history, and SQLite cache settings.
     pub execution: ExecutionConfig,
+    /// Primary decision model used to evaluate code chunks against traits and classify trait relationships.
     pub decision_model: DecisionModelConfig,
+    /// Optional fast-tier decision model for atomic traits marked `tier: fast` (falls back transparently to `decision_model`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fast_decision_model: Option<FastDecisionModelConfig>,
+    /// Language model used to decompose compound traits and synthesize reconciled Markdown during `derive_trait`.
     pub language_model: LanguageModelConfig,
+    /// Outbound HTTP endpoint security policies.
     pub security: SecurityConfig,
 }
 
 impl Default for Config {
     fn default() -> Self {
         Self {
+            schema: None,
             trait_dirs: vec![PathBuf::from(".agents/traits")],
             excludes: vec![
                 "**/dist/**".to_string(),
@@ -72,17 +170,27 @@ impl Default for Config {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+/// Chunking, batching, concurrency, history, and SQLite cache settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
 pub struct ExecutionConfig {
+    /// Maximum concurrent decision-model batch requests (`>= 1`).
+    #[schemars(range(min = 1))]
     pub decision_concurrency: usize,
+    /// Maximum uncached traits grouped into a single model call per chunk (`>= 1`).
+    #[schemars(range(min = 1))]
     pub max_traits_per_batch: usize,
+    /// Byte budget for serialized chunk payload plus trait questions (`>= 1024`).
+    #[schemars(range(min = 1024))]
     pub max_batch_bytes: usize,
+    /// Target review lines per chunk before Tree-sitter boundary alignment (`>= 1`).
+    #[schemars(range(min = 1))]
     pub chunk_lines: usize,
-    /// Lines per side of a review range and a separate limit for earlier bindings.
+    /// Neighboring lines per side (`contextBefore`/`contextAfter`) and line cap for distant `source.bindings` (`0` disables both).
     pub context_lines: usize,
-    /// Maximum number of completed reviews to retain locally. Zero disables history.
+    /// Maximum completed reviews retained in `check_history` (`0` disables history recording).
     pub history_limit: u32,
+    /// SQLite file path for cached assessments and run history (resolved relative to project root).
     pub cache_path: PathBuf,
 }
 
@@ -100,14 +208,22 @@ impl Default for ExecutionConfig {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// Supported backend providers for `[decision_model]` and `[fast_decision_model]`.
+#[allow(clippy::doc_markdown)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum DecisionProvider {
+    /// Any OpenAI-compatible HTTP chat-completions gateway (OpenAI, Ollama, vLLM, OpenRouter chat, corporate proxies).
     OpenaiCompatible,
+    /// OpenRouter Decisions API (e.g. `~typesafe/jev-latest`).
     OpenrouterDecisions,
+    /// Native TypeSafe AI System One Decisions API (`https://api.typesafe.ai/v1/systemone`).
     Typesafe,
+    /// Local Codex CLI (`codex login` SSO, zero API keys).
     Codex,
+    /// Local Antigravity CLI (`agy login` SSO, zero API keys).
     Agy,
+    /// Local Claude Code CLI (`claude` login/SSO, zero API keys).
     Claude,
 }
 
@@ -120,12 +236,17 @@ impl DecisionProvider {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// Supported backend providers for `[language_model]` (trait decomposition and synthesis).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum LanguageProvider {
+    /// Any OpenAI-compatible HTTP chat-completions gateway.
     OpenaiCompatible,
+    /// Local Codex CLI (`codex login` SSO, zero API keys).
     Codex,
+    /// Local Antigravity CLI (`agy login` SSO, zero API keys).
     Agy,
+    /// Local Claude Code CLI (`claude` login/SSO, zero API keys).
     Claude,
 }
 
@@ -135,20 +256,28 @@ impl LanguageProvider {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+/// Configuration for `[decision_model]`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
 pub struct DecisionModelConfig {
+    /// Decision model provider.
     pub provider: DecisionProvider,
+    /// Optional HTTP base URL override (for `openai-compatible`, `typesafe`, or `openrouter-decisions`).
     pub base_url: Option<String>,
-    /// Model name. Optional for `codex` / `agy` (uses CLI default when omitted).
+    /// Model identifier; optional for CLI providers (`codex`, `agy`, `claude`) to use the CLI default.
     pub model: Option<String>,
+    /// Name of the environment variable containing the Bearer token for HTTP providers.
     pub api_key_env: Option<String>,
+    /// Send strict `json_schema` `response_format` on `openai-compatible` endpoints (`false` falls back to `json_object`).
     pub strict_json_schema: bool,
-    /// Optional binary override for CLI providers (`codex` or `agy`).
+    /// Optional executable path override for CLI providers (`codex`, `agy`, `claude`).
     pub command: Option<String>,
-    /// Optional reasoning effort for CLI providers (e.g. `low`, `medium`, `high`).
+    /// Optional reasoning effort passed to CLI providers (e.g. `low`, `medium`, `high`).
     pub effort: Option<String>,
+    /// Extra HTTP headers with `${VAR_NAME}` placeholder expansion from process env or project `.env`.
     pub headers: BTreeMap<String, String>,
+    /// Request or subprocess timeout in seconds (`>= 1`).
+    #[schemars(range(min = 1))]
     pub timeout_secs: u64,
 }
 
@@ -225,18 +354,57 @@ fn default_true() -> bool {
     true
 }
 
-#[derive(Deserialize)]
+fn default_fast_provider() -> DecisionProvider {
+    DecisionProvider::OpenrouterDecisions
+}
+
+fn default_timeout_secs() -> u64 {
+    120
+}
+
+/// Optional fast-tier decision model configuration for atomic traits marked `tier: fast`.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "FastDecisionModelConfig")]
 struct RawFastDecisionModelConfig {
+    /// Enable routing `tier: fast` traits to this model. Set `false` to disable without removing settings.
     #[serde(default = "default_true")]
     enabled: bool,
+    /// Optional concurrency override for fast-tier calls (defaults to `execution.decision_concurrency`; `>= 1`).
     #[serde(default)]
+    #[schemars(range(min = 1))]
     concurrency: Option<usize>,
+    /// Confirm every fast-tier `violation` / `inconclusive` with `decision_model` to clear false positives and attach quotes, line spans, rationales, and suggestions.
     #[serde(default = "default_true")]
     verify_findings: bool,
+    /// Fast-tier decision provider (defaults to `openrouter-decisions`).
+    #[serde(default = "default_fast_provider")]
+    provider: DecisionProvider,
+    /// Optional HTTP base URL override.
     #[serde(default)]
-    provider: Option<DecisionProvider>,
-    #[serde(flatten)]
-    model: DecisionModelConfig,
+    base_url: Option<String>,
+    /// Model identifier (defaults to `~typesafe/jev-latest` for `openrouter-decisions`, `jev-latest` for `typesafe`).
+    #[serde(default)]
+    model: Option<String>,
+    /// Name of the environment variable containing the Bearer token (falls back to `decision_model` if unset).
+    #[serde(default)]
+    api_key_env: Option<String>,
+    /// Send strict `json_schema` `response_format` on `openai-compatible` endpoints.
+    #[serde(default = "default_true")]
+    strict_json_schema: bool,
+    /// Optional executable path override for CLI providers.
+    #[serde(default)]
+    command: Option<String>,
+    /// Optional reasoning effort passed to CLI providers.
+    #[serde(default)]
+    effort: Option<String>,
+    /// Extra HTTP headers with `${VAR_NAME}` placeholder expansion.
+    #[serde(default)]
+    headers: BTreeMap<String, String>,
+    /// Request or subprocess timeout in seconds (`>= 1`).
+    #[serde(default = "default_timeout_secs")]
+    #[schemars(range(min = 1))]
+    timeout_secs: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -253,17 +421,33 @@ pub struct FastDecisionModelConfig {
     pub model: DecisionModelConfig,
 }
 
+impl JsonSchema for FastDecisionModelConfig {
+    fn schema_name() -> Cow<'static, str> {
+        Cow::Borrowed("FastDecisionModelConfig")
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        RawFastDecisionModelConfig::json_schema(generator)
+    }
+}
+
 impl From<RawFastDecisionModelConfig> for FastDecisionModelConfig {
     fn from(raw: RawFastDecisionModelConfig) -> Self {
-        let mut model = raw.model;
-        model.provider = raw
-            .provider
-            .unwrap_or(DecisionProvider::OpenrouterDecisions);
         Self {
             enabled: raw.enabled,
             concurrency: raw.concurrency,
             verify_findings: raw.verify_findings,
-            model,
+            model: DecisionModelConfig {
+                provider: raw.provider,
+                base_url: raw.base_url,
+                model: raw.model,
+                api_key_env: raw.api_key_env,
+                strict_json_schema: raw.strict_json_schema,
+                command: raw.command,
+                effort: raw.effort,
+                headers: raw.headers,
+                timeout_secs: raw.timeout_secs,
+            },
         }
     }
 }
@@ -282,20 +466,28 @@ impl Default for FastDecisionModelConfig {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+/// Configuration for `[language_model]` (trait decomposition and reconciliation).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
 pub struct LanguageModelConfig {
+    /// Language model provider.
     pub provider: LanguageProvider,
+    /// Optional HTTP base URL override (for `openai-compatible`).
     pub base_url: Option<String>,
-    /// Model name. Optional for `codex` / `agy` (uses CLI default when omitted).
+    /// Model identifier; optional for CLI providers (`codex`, `agy`, `claude`) to use the CLI default.
     pub model: Option<String>,
+    /// Name of the environment variable containing the Bearer token for HTTP providers.
     pub api_key_env: Option<String>,
+    /// Send strict `json_schema` `response_format` on `openai-compatible` endpoints.
     pub strict_json_schema: bool,
-    /// Optional binary override for CLI providers (`codex` or `agy`).
+    /// Optional executable path override for CLI providers (`codex`, `agy`, `claude`).
     pub command: Option<String>,
-    /// Optional reasoning effort for CLI providers (e.g. `low`, `medium`, `high`).
+    /// Optional reasoning effort passed to CLI providers (e.g. `low`, `medium`, `high`).
     pub effort: Option<String>,
+    /// Extra HTTP headers with `${VAR_NAME}` placeholder expansion from process env or project `.env`.
     pub headers: BTreeMap<String, String>,
+    /// Request or subprocess timeout in seconds (`>= 1`).
+    #[schemars(range(min = 1))]
     pub timeout_secs: u64,
 }
 
@@ -351,10 +543,37 @@ impl LanguageModelConfig {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+/// Outbound HTTP endpoint allowlist configuration.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
 pub struct SecurityConfig {
+    /// Allowed hostnames or wildcard patterns (e.g. `*.corp.local`) for HTTP model endpoints; enforced alongside `ARBITRA_ALLOWED_HOSTS`.
     pub allowed_hosts: Vec<String>,
+}
+
+/// Generate the canonical JSON Schema covering `arbitra.toml`, `arbitra.jsonc`, and `arbitra.json`.
+pub fn config_json_schema() -> serde_json::Value {
+    let mut value =
+        serde_json::to_value(schemars::schema_for!(Config)).expect("Config schema serializes");
+    if let Some(obj) = value.as_object_mut() {
+        obj.insert(
+            "$id".to_string(),
+            serde_json::Value::String(CONFIG_SCHEMA_URL.to_string()),
+        );
+        obj.insert(
+            "title".to_string(),
+            serde_json::Value::String("Arbitra Configuration".to_string()),
+        );
+    }
+    value
+}
+
+/// Render the canonical JSON Schema as formatted JSON with a trailing newline.
+pub fn config_json_schema_pretty() -> Result<String> {
+    Ok(format!(
+        "{}\n",
+        serde_json::to_string_pretty(&config_json_schema())?
+    ))
 }
 
 #[derive(Debug, Clone)]
@@ -367,7 +586,8 @@ pub struct LoadedConfig {
 }
 
 impl LoadedConfig {
-    /// Discover the project root from `start_dir`, parse `.env` if present, and parse `arbitra.toml`.
+    /// Discover the project root from `start_dir`, parse `.env` if present, and parse
+    /// `arbitra.toml`, `arbitra.jsonc`, or `arbitra.json`.
     pub fn load(start_dir: &Path, explicit_config: Option<&Path>) -> Result<Self> {
         let (project_root, config_path) = if let Some(path) = explicit_config {
             let abs = if path.is_absolute() {
@@ -387,8 +607,7 @@ impl LoadedConfig {
             (root, Some(abs))
         } else {
             let root = find_project_root(start_dir);
-            let candidate = root.join(CONFIG_FILE_NAME);
-            let found = candidate.exists().then_some(candidate);
+            let found = find_config_in_dir(&root)?;
             (root, found)
         };
 
@@ -399,9 +618,7 @@ impl LoadedConfig {
             let raw = fs::read_to_string(path).map_err(|err| {
                 ArbitraError::Config(format!("failed to read {}: {err}", path.display()))
             })?;
-            toml::from_str::<Config>(&raw).map_err(|err| {
-                ArbitraError::Config(format!("invalid TOML in {}: {err}", path.display()))
-            })?
+            parse_config_file(path, &raw)?
         } else {
             // Use the same providers as a freshly initialized project.
             toml::from_str::<Config>(DEFAULT_CONFIG_TEMPLATE).map_err(|err| {
@@ -498,12 +715,42 @@ impl LoadedConfig {
     }
 }
 
+/// Locate a single Arbitra config file (`arbitra.toml`, `arbitra.jsonc`, or `arbitra.json`)
+/// inside `dir`. Returns an error if multiple config files coexist in the same directory.
+pub fn find_config_in_dir(dir: &Path) -> Result<Option<PathBuf>> {
+    let mut found = Vec::new();
+    for name in CONFIG_FILE_NAMES {
+        let candidate = dir.join(name);
+        if candidate.is_file() {
+            found.push(candidate);
+        }
+    }
+    match found.len() {
+        0 => Ok(None),
+        1 => Ok(found.into_iter().next()),
+        _ => {
+            let names: Vec<String> = found
+                .iter()
+                .filter_map(|p| p.file_name().and_then(OsStr::to_str).map(str::to_owned))
+                .collect();
+            Err(ArbitraError::Config(format!(
+                "multiple Arbitra config files found in {}: {}; keep only one",
+                dir.display(),
+                names.join(", ")
+            )))
+        }
+    }
+}
+
 pub fn find_project_root(start_dir: &Path) -> PathBuf {
     let mut current = Some(start_dir);
     let mut git_root = None;
 
     while let Some(dir) = current {
-        if dir.join(CONFIG_FILE_NAME).is_file() {
+        if CONFIG_FILE_NAMES
+            .iter()
+            .any(|name| dir.join(name).is_file())
+        {
             return dir.to_path_buf();
         }
         if git_root.is_none() && dir.join(".git").exists() {
@@ -513,6 +760,138 @@ pub fn find_project_root(start_dir: &Path) -> PathBuf {
     }
 
     git_root.unwrap_or_else(|| start_dir.to_path_buf())
+}
+
+fn parse_config_file(path: &Path, raw: &str) -> Result<Config> {
+    let content = raw.strip_prefix('\u{feff}').unwrap_or(raw);
+    let ext = path
+        .extension()
+        .and_then(OsStr::to_str)
+        .map(str::to_ascii_lowercase);
+    match ext.as_deref() {
+        Some("json") => serde_json::from_str::<Config>(content).map_err(|err| {
+            ArbitraError::Config(format!("invalid JSON in {}: {err}", path.display()))
+        }),
+        Some("jsonc") => {
+            let cleaned = strip_jsonc(content).map_err(|msg| {
+                ArbitraError::Config(format!("invalid JSONC in {}: {msg}", path.display()))
+            })?;
+            serde_json::from_str::<Config>(&cleaned).map_err(|err| {
+                ArbitraError::Config(format!("invalid JSONC in {}: {err}", path.display()))
+            })
+        }
+        _ => toml::from_str::<Config>(content).map_err(|err| {
+            ArbitraError::Config(format!("invalid TOML in {}: {err}", path.display()))
+        }),
+    }
+}
+
+/// Strip `//` line comments, `/* ... */` block comments, and trailing commas before `}` / `]`
+/// while preserving string literals and newline counts for accurate parse diagnostics.
+fn strip_jsonc(input: &str) -> std::result::Result<String, &'static str> {
+    let without_comments = strip_jsonc_comments(input)?;
+    Ok(strip_jsonc_trailing_commas(&without_comments))
+}
+
+fn strip_jsonc_comments(input: &str) -> std::result::Result<String, &'static str> {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    let mut in_string = false;
+    let mut escaped = false;
+
+    while let Some(ch) = chars.next() {
+        if in_string {
+            out.push(ch);
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+
+        if ch == '"' {
+            in_string = true;
+            out.push(ch);
+            continue;
+        }
+
+        if ch == '/' {
+            match chars.peek().copied() {
+                Some('/') => {
+                    chars.next();
+                    for next in chars.by_ref() {
+                        if next == '\n' {
+                            out.push('\n');
+                            break;
+                        }
+                    }
+                    continue;
+                }
+                Some('*') => {
+                    chars.next();
+                    let mut closed = false;
+                    while let Some(next) = chars.next() {
+                        if next == '\n' {
+                            out.push('\n');
+                        } else if next == '*' && chars.peek() == Some(&'/') {
+                            chars.next();
+                            closed = true;
+                            break;
+                        }
+                    }
+                    if !closed {
+                        return Err("unterminated block comment");
+                    }
+                    continue;
+                }
+                _ => {}
+            }
+        }
+
+        out.push(ch);
+    }
+
+    Ok(out)
+}
+
+fn strip_jsonc_trailing_commas(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut in_string = false;
+    let mut escaped = false;
+
+    for (idx, ch) in input.char_indices() {
+        if in_string {
+            out.push(ch);
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+
+        if ch == '"' {
+            in_string = true;
+            out.push(ch);
+            continue;
+        }
+
+        if ch == ',' {
+            let next_non_ws = input[idx + 1..].chars().find(|c| !c.is_ascii_whitespace());
+            if matches!(next_non_ws, Some('}' | ']')) {
+                continue;
+            }
+        }
+
+        out.push(ch);
+    }
+
+    out
 }
 
 pub fn resolve_path(root: &Path, path: &Path) -> PathBuf {
@@ -654,11 +1033,26 @@ fn validate_config(config: &Config) -> Result<()> {
             "execution.chunk_lines must be >= 1".to_string(),
         ));
     }
-    if let Some(fast) = &config.fast_decision_model
-        && fast.concurrency == Some(0)
-    {
+    if let Some(fast) = &config.fast_decision_model {
+        if fast.concurrency == Some(0) {
+            return Err(ArbitraError::Config(
+                "fast_decision_model.concurrency must be >= 1".to_string(),
+            ));
+        }
+        if fast.model.timeout_secs == 0 {
+            return Err(ArbitraError::Config(
+                "fast_decision_model.timeout_secs must be >= 1".to_string(),
+            ));
+        }
+    }
+    if config.decision_model.timeout_secs == 0 {
         return Err(ArbitraError::Config(
-            "fast_decision_model.concurrency must be >= 1".to_string(),
+            "decision_model.timeout_secs must be >= 1".to_string(),
+        ));
+    }
+    if config.language_model.timeout_secs == 0 {
+        return Err(ArbitraError::Config(
+            "language_model.timeout_secs must be >= 1".to_string(),
         ));
     }
     Ok(())
@@ -951,5 +1345,125 @@ provider = "typesafe"
         .unwrap();
         let err = LoadedConfig::load(dir.path(), None).unwrap_err();
         assert!(matches!(err, ArbitraError::Config(msg) if msg.contains("concurrency")));
+    }
+
+    #[test]
+    fn checked_in_schema_json_matches_generated_schema() {
+        let checked_in = include_str!("../schema.json").replace("\r\n", "\n");
+        let generated = config_json_schema_pretty().unwrap();
+        assert_eq!(
+            checked_in, generated,
+            "schema.json is out of date; regenerate with `cargo run -- schema > schema.json`"
+        );
+    }
+
+    #[test]
+    fn loads_json_and_jsonc_templates_with_schema_and_comments() {
+        // Default JSONC and JSON templates must match Config::default() (plus $schema URI).
+        for (name, template) in [
+            ("arbitra.jsonc", DEFAULT_CONFIG_JSONC_TEMPLATE),
+            ("arbitra.json", DEFAULT_CONFIG_JSON_TEMPLATE),
+        ] {
+            let dir = TempDir::new().unwrap();
+            let sub = dir.path().join("packages/app");
+            fs::create_dir_all(&sub).unwrap();
+            fs::write(dir.path().join(name), template).unwrap();
+
+            let loaded = LoadedConfig::load(&sub, None).unwrap();
+            assert_eq!(loaded.config_path, Some(dir.path().join(name)));
+            assert_eq!(loaded.config.schema.as_deref(), Some(CONFIG_SCHEMA_URL));
+            let mut without_schema = loaded.config.clone();
+            without_schema.schema = None;
+            assert_eq!(without_schema, Config::default());
+        }
+
+        // JSONC preserves URLs and comment-like tokens inside strings while stripping comments & trailing commas.
+        let dir = TempDir::new().unwrap();
+        let jsonc = r#"{
+            "$schema": "https://inaiat.github.io/arbitra/schema.json",
+            /* Block comment spanning
+               multiple lines */
+            "decision_model": {
+                "provider": "openai-compatible", // trailing comment
+                "base_url": "https://llm.internal.example/v1", // URL contains `//`
+                "model": "qwen/*literal*/",
+                "headers": {
+                    "X-Note": "keep, trailing comma in string",
+                },
+            },
+            "fast_decision_model": {
+                "concurrency": 12,
+                /* comment between comma and closing brace */
+            },
+        }"#;
+        fs::write(dir.path().join("arbitra.jsonc"), format!("\u{feff}{jsonc}")).unwrap();
+        let loaded = LoadedConfig::load(dir.path(), None).unwrap();
+        assert_eq!(
+            loaded.config.decision_model.provider,
+            DecisionProvider::OpenaiCompatible
+        );
+        assert_eq!(
+            loaded.config.decision_model.base_url.as_deref(),
+            Some("https://llm.internal.example/v1")
+        );
+        assert_eq!(
+            loaded.config.decision_model.model.as_deref(),
+            Some("qwen/*literal*/")
+        );
+        assert_eq!(
+            loaded
+                .config
+                .fast_decision_model
+                .as_ref()
+                .and_then(|f| f.concurrency),
+            Some(12)
+        );
+
+        // Unterminated block comment in JSONC fails with a clear error.
+        fs::write(dir.path().join("arbitra.jsonc"), "{\n/* unclosed\n").unwrap();
+        let err = LoadedConfig::load(dir.path(), None).unwrap_err();
+        assert!(matches!(err, ArbitraError::Config(msg) if msg.contains("unterminated")));
+
+        // Strict .json rejects JSONC comments.
+        let strict_dir = TempDir::new().unwrap();
+        fs::write(
+            strict_dir.path().join("arbitra.json"),
+            "{ // comment not allowed in strict json\n}\n",
+        )
+        .unwrap();
+        let err = LoadedConfig::load(strict_dir.path(), None).unwrap_err();
+        assert!(matches!(err, ArbitraError::Config(msg) if msg.contains("invalid JSON")));
+    }
+
+    #[test]
+    fn rejects_unknown_config_keys_and_multiple_config_files() {
+        let dir = TempDir::new().unwrap();
+        fs::write(
+            dir.path().join("arbitra.toml"),
+            "[execution]\nunknown_option = 42\n",
+        )
+        .unwrap();
+        let err = LoadedConfig::load(dir.path(), None).unwrap_err();
+        assert!(matches!(err, ArbitraError::Config(msg) if msg.contains("unknown field")));
+
+        fs::remove_file(dir.path().join("arbitra.toml")).unwrap();
+        fs::write(
+            dir.path().join("arbitra.jsonc"),
+            "{ \"fast_decision_model\": { \"bogus_flag\": true } }\n",
+        )
+        .unwrap();
+        let err = LoadedConfig::load(dir.path(), None).unwrap_err();
+        assert!(matches!(err, ArbitraError::Config(msg) if msg.contains("unknown field")));
+
+        // Multiple config files in the same directory fail fast.
+        fs::write(
+            dir.path().join("arbitra.toml"),
+            "exclude_gitignored = true\n",
+        )
+        .unwrap();
+        let err = LoadedConfig::load(dir.path(), None).unwrap_err();
+        assert!(
+            matches!(err, ArbitraError::Config(msg) if msg.contains("multiple Arbitra config files"))
+        );
     }
 }

@@ -109,6 +109,15 @@ void test("root llms.txt and published website/public/llms.txt stay in sync", ()
   assert.equal(publicLlms, rootLlms);
 });
 
+void test("root schema.json and published website/public/schema.json stay in sync", () => {
+  const rootSchema = readFileSync(resolve(testsDir, "../../schema.json"), "utf8");
+  const publicSchema = readFileSync(resolve(testsDir, "../public/schema.json"), "utf8");
+  assert.equal(publicSchema, rootSchema);
+  const parsed = JSON.parse(publicSchema) as { $id?: string; title?: string };
+  assert.equal(parsed.$id, "https://inaiat.github.io/arbitra/schema.json");
+  assert.equal(parsed.title, "Arbitra Configuration");
+});
+
 void test("renderInline escapes HTML once and neutralizes unsafe schemes", () => {
   const sourceFile = resolve(testsDir, "../../README.md");
   const xssLink = renderInline(

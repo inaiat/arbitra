@@ -12,7 +12,9 @@ use tracing_subscriber::EnvFilter;
 
 use arbitra::cache::EvalCache;
 use arbitra::config::{
-    CONFIG_FILE_NAME, DEFAULT_CONFIG_TEMPLATE, LoadedConfig, STATE_DIR_NAME, STATE_GITIGNORE,
+    CONFIG_FILE_NAME, CONFIG_FILE_NAMES, DEFAULT_CONFIG_JSON_TEMPLATE,
+    DEFAULT_CONFIG_JSONC_TEMPLATE, DEFAULT_CONFIG_TEMPLATE, LoadedConfig, STATE_DIR_NAME,
+    STATE_GITIGNORE, config_json_schema_pretty,
 };
 use arbitra::engine::evaluate::{
     BatchProgress, CheckContext, CheckParams, CheckProgress, CheckReport, FastReportModel,
@@ -36,7 +38,7 @@ const BUNDLED_PRUNE_SKILL: &str = include_str!("../skills/arbitra-prune/SKILL.md
     about = "Calibrate your coding agent to your standards (CLI + MCP server)."
 )]
 struct Cli {
-    /// Explicit path to arbitra.toml (auto-discovered from cwd/git root when omitted).
+    /// Explicit path to arbitra.{toml,jsonc,json} (auto-discovered from cwd/git root when omitted).
     #[arg(long, global = true)]
     config: Option<PathBuf>,
 
@@ -46,8 +48,11 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Initialize arbitra.toml, .agents/traits/, and bundled agent skills.
+    /// Initialize arbitra config, .agents/traits/, and bundled agent skills.
     Init {
+        /// Configuration file format to generate.
+        #[arg(long, value_enum, default_value_t = InitFormat::Toml)]
+        format: InitFormat,
         /// Overwrite existing files if present.
         #[arg(long)]
         force: bool,
@@ -122,8 +127,10 @@ enum Commands {
         #[arg(long)]
         json: bool,
     },
-    /// Validate arbitra.toml, endpoint allowlists, and every stored trait file.
+    /// Validate arbitra config, endpoint allowlists, and every stored trait file.
     Validate,
+    /// Print the JSON Schema for arbitra.toml, arbitra.jsonc, and arbitra.json.
+    Schema,
     /// Inspect recent local review summaries and decisions.
     History {
         /// Return the latest N completed reviews.
@@ -147,6 +154,13 @@ enum Commands {
 enum CacheAction {
     /// Clear all cached evaluation entries.
     Clear,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum InitFormat {
+    Toml,
+    Jsonc,
+    Json,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -192,8 +206,8 @@ async fn run(cli: Cli) -> Result<ExitCode> {
     let cwd = env::current_dir()?;
 
     match cli.command {
-        Commands::Init { force } => {
-            cmd_init(&cwd, force)?;
+        Commands::Init { format, force } => {
+            cmd_init(&cwd, format, force)?;
             Ok(ExitCode::SUCCESS)
         }
         Commands::Mcp => {
@@ -437,6 +451,10 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             );
             Ok(ExitCode::SUCCESS)
         }
+        Commands::Schema => {
+            print!("{}", config_json_schema_pretty()?);
+            Ok(ExitCode::SUCCESS)
+        }
         Commands::History { limit, json, clear } => {
             let loaded = LoadedConfig::load(&cwd, cli.config.as_deref())?;
             let cache = EvalCache::open(&loaded.resolved_cache_path())?;
@@ -510,9 +528,28 @@ fn write_report_output(
     Ok(())
 }
 
-fn cmd_init(root: &Path, force: bool) -> Result<()> {
-    let config_path = root.join(CONFIG_FILE_NAME);
-    write_if_allowed(&config_path, DEFAULT_CONFIG_TEMPLATE, force)?;
+fn cmd_init(root: &Path, format: InitFormat, force: bool) -> Result<()> {
+    let (file_name, template) = match format {
+        InitFormat::Toml => (CONFIG_FILE_NAME, DEFAULT_CONFIG_TEMPLATE),
+        InitFormat::Jsonc => ("arbitra.jsonc", DEFAULT_CONFIG_JSONC_TEMPLATE),
+        InitFormat::Json => ("arbitra.json", DEFAULT_CONFIG_JSON_TEMPLATE),
+    };
+    let config_path = root.join(file_name);
+    let existing_other = CONFIG_FILE_NAMES
+        .iter()
+        .copied()
+        .filter(|name| *name != file_name)
+        .map(|name| root.join(name))
+        .find(|p| p.is_file());
+    if let Some(other) = existing_other {
+        println!(
+            "Skipped {} (existing {} found; keep only one Arbitra config file).",
+            config_path.display(),
+            other.display()
+        );
+    } else {
+        write_if_allowed(&config_path, template, force)?;
+    }
 
     let traits_dir = root.join(".agents/traits");
     fs::create_dir_all(&traits_dir)?;
@@ -535,7 +572,7 @@ fn cmd_init(root: &Path, force: bool) -> Result<()> {
 
     println!("Initialized arbitra in {}.", root.display());
     println!("Next steps:");
-    println!("  1. Review arbitra.toml and configure your provider/model.");
+    println!("  1. Review {file_name} and configure your provider/model.");
     println!("  2. Sign in to your CLI provider or configure the selected API credentials.");
     println!("  3. Register `arbitra mcp` in your coding agent's MCP settings.");
     Ok(())
@@ -936,7 +973,7 @@ mod tests {
     #[test]
     fn init_writes_config_state_gitignore_and_both_bundled_skills() {
         let dir = tempfile::TempDir::new().unwrap();
-        cmd_init(dir.path(), false).unwrap();
+        cmd_init(dir.path(), InitFormat::Toml, false).unwrap();
 
         assert!(dir.path().join(CONFIG_FILE_NAME).is_file());
         assert!(dir.path().join(".agents/traits").is_dir());
@@ -950,21 +987,39 @@ mod tests {
         assert!(main_skill.contains("arbitra-prune"));
         assert!(prune_skill.contains("name: arbitra-prune"));
 
-        // Preserves user edits unless --force is passed.
+        // Preserves user edits unless --force is passed, and never writes a second conflicting format.
+        cmd_init(dir.path(), InitFormat::Jsonc, false).unwrap();
+        assert!(!dir.path().join("arbitra.jsonc").exists());
+
         fs::write(
             dir.path().join(".agents/skills/arbitra-prune/SKILL.md"),
             "custom",
         )
         .unwrap();
-        cmd_init(dir.path(), false).unwrap();
+        cmd_init(dir.path(), InitFormat::Toml, false).unwrap();
         assert_eq!(
             fs::read_to_string(dir.path().join(".agents/skills/arbitra-prune/SKILL.md")).unwrap(),
             "custom"
         );
-        cmd_init(dir.path(), true).unwrap();
+        cmd_init(dir.path(), InitFormat::Toml, true).unwrap();
         assert_eq!(
             fs::read_to_string(dir.path().join(".agents/skills/arbitra-prune/SKILL.md")).unwrap(),
             BUNDLED_PRUNE_SKILL
         );
+
+        // Fresh directory initialized with --format jsonc / json loads cleanly via LoadedConfig.
+        for (fmt, name) in [
+            (InitFormat::Jsonc, "arbitra.jsonc"),
+            (InitFormat::Json, "arbitra.json"),
+        ] {
+            let fresh = tempfile::TempDir::new().unwrap();
+            cmd_init(fresh.path(), fmt, false).unwrap();
+            assert!(fresh.path().join(name).is_file());
+            let loaded = LoadedConfig::load(fresh.path(), None).unwrap();
+            assert_eq!(
+                loaded.config_path.as_deref(),
+                Some(fresh.path().join(name).as_path())
+            );
+        }
     }
 }

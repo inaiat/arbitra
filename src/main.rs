@@ -27,6 +27,7 @@ use arbitra::model::{
 use arbitra::store::TraitStore;
 
 const BUNDLED_SKILL: &str = include_str!("../skills/arbitra/SKILL.md");
+const BUNDLED_PRUNE_SKILL: &str = include_str!("../skills/arbitra-prune/SKILL.md");
 
 #[derive(Parser)]
 #[command(
@@ -45,7 +46,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Initialize arbitra.toml, .agents/traits/, and the bundled agent skill.
+    /// Initialize arbitra.toml, .agents/traits/, and bundled agent skills.
     Init {
         /// Overwrite existing files if present.
         #[arg(long)]
@@ -524,6 +525,14 @@ fn cmd_init(root: &Path, force: bool) -> Result<()> {
     fs::create_dir_all(&skill_dir)?;
     write_if_allowed(&skill_dir.join("SKILL.md"), BUNDLED_SKILL, force)?;
 
+    let prune_skill_dir = root.join(".agents/skills/arbitra-prune");
+    fs::create_dir_all(&prune_skill_dir)?;
+    write_if_allowed(
+        &prune_skill_dir.join("SKILL.md"),
+        BUNDLED_PRUNE_SKILL,
+        force,
+    )?;
+
     println!("Initialized arbitra in {}.", root.display());
     println!("Next steps:");
     println!("  1. Review arbitra.toml and configure your provider/model.");
@@ -922,5 +931,40 @@ mod tests {
         );
         batch.violations_in_batch = 0;
         assert_eq!(format_batch_outcome(&batch), "2 inconclusive");
+    }
+
+    #[test]
+    fn init_writes_config_state_gitignore_and_both_bundled_skills() {
+        let dir = tempfile::TempDir::new().unwrap();
+        cmd_init(dir.path(), false).unwrap();
+
+        assert!(dir.path().join(CONFIG_FILE_NAME).is_file());
+        assert!(dir.path().join(".agents/traits").is_dir());
+        assert!(dir.path().join(STATE_DIR_NAME).join(".gitignore").is_file());
+        let main_skill =
+            fs::read_to_string(dir.path().join(".agents/skills/arbitra/SKILL.md")).unwrap();
+        let prune_skill =
+            fs::read_to_string(dir.path().join(".agents/skills/arbitra-prune/SKILL.md")).unwrap();
+        assert_eq!(main_skill, BUNDLED_SKILL);
+        assert_eq!(prune_skill, BUNDLED_PRUNE_SKILL);
+        assert!(main_skill.contains("arbitra-prune"));
+        assert!(prune_skill.contains("name: arbitra-prune"));
+
+        // Preserves user edits unless --force is passed.
+        fs::write(
+            dir.path().join(".agents/skills/arbitra-prune/SKILL.md"),
+            "custom",
+        )
+        .unwrap();
+        cmd_init(dir.path(), false).unwrap();
+        assert_eq!(
+            fs::read_to_string(dir.path().join(".agents/skills/arbitra-prune/SKILL.md")).unwrap(),
+            "custom"
+        );
+        cmd_init(dir.path(), true).unwrap();
+        assert_eq!(
+            fs::read_to_string(dir.path().join(".agents/skills/arbitra-prune/SKILL.md")).unwrap(),
+            BUNDLED_PRUNE_SKILL
+        );
     }
 }

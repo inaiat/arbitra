@@ -30,12 +30,13 @@ arbitra init
 
 This creates:
 
-| Path                              | Purpose                                                                        |
-| --------------------------------- | ------------------------------------------------------------------------------ |
-| `arbitra.toml`                    | Provider, exclusion, chunking, cache, and host-allowlist settings              |
-| `.agents/traits/`                 | Clean directory for version-controlled Markdown traits only                    |
-| `.arbitra/`                       | Auto-gitignored local state directory for SQLite cache, run history, and locks |
-| `.agents/skills/arbitra/SKILL.md` | Bundled skill instructions for coding agents                                   |
+| Path                                    | Purpose                                                                        |
+| --------------------------------------- | ------------------------------------------------------------------------------ |
+| `arbitra.toml`                          | Provider, exclusion, chunking, cache, and host-allowlist settings              |
+| `.agents/traits/`                       | Clean directory for version-controlled Markdown traits only                    |
+| `.arbitra/`                             | Auto-gitignored local state directory for SQLite cache, run history, and locks |
+| `.agents/skills/arbitra/SKILL.md`       | Proactive preference capture & code review skill for coding agents             |
+| `.agents/skills/arbitra-prune/SKILL.md` | Catalog audit, calibration, and pruning skill for growing trait collections    |
 
 With no `arbitra.toml`, Arbitra defaults to the local `codex` CLI (`codex login` SSO, zero API keys). To switch to Claude Code, Antigravity, TypeSafe Jev, Ollama, or an OpenAI-compatible gateway, see [Providers & Security](./providers.md).
 

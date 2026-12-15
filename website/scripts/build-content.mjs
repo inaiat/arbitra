@@ -46,6 +46,11 @@ const SECTIONS = [
     pages: [
       { slug: "mcp-setup", title: "MCP Server & Agents", source: "website/guides/mcp-setup.md" },
       { slug: "agents/skill", title: "Agent Skill (SKILL.md)", source: "skills/arbitra/SKILL.md" },
+      {
+        slug: "agents/prune",
+        title: "Catalog Audit Skill (arbitra-prune)",
+        source: "skills/arbitra-prune/SKILL.md",
+      },
       { slug: "agents/llms", title: "llms.txt Index", source: "llms.txt" },
     ],
   },

@@ -18,7 +18,8 @@
 - [MCP Server & Coding Agents](https://raw.githubusercontent.com/inaiat/arbitra/main/website/guides/mcp-setup.md): `derive_trait` approval/elicitation protocol, `check_traits`, `projectRoot` boundary isolation, and multi-repo setup.
 - [CLI Reference](https://raw.githubusercontent.com/inaiat/arbitra/main/website/guides/cli.md): all subcommands (`check`, `report`, `list`, `validate`, `history`, `cache`), flags (`--format html`, `-o/--output`), and exit codes.
 - [Benchmarks & Validation](https://raw.githubusercontent.com/inaiat/arbitra/main/website/guides/benchmarks.md): reproducible 100-pair Python PR benchmark (`scripts/validate-real-pairs.py`) and contextual detection measurements.
-- [Agent Skill (`SKILL.md`)](https://raw.githubusercontent.com/inaiat/arbitra/main/skills/arbitra/SKILL.md): concise execution contract for Codex, Claude Code, and Antigravity.
+- [Agent Skill (`SKILL.md`)](https://raw.githubusercontent.com/inaiat/arbitra/main/skills/arbitra/SKILL.md): proactive preference capture and review contract for Codex, Claude Code, and Antigravity.
+- [Catalog Audit Skill (`arbitra-prune`)](https://raw.githubusercontent.com/inaiat/arbitra/main/skills/arbitra-prune/SKILL.md): audit, narrow, calibrate, split, and prune `.agents/traits/` catalogs using local telemetry.
 - [Project README](https://raw.githubusercontent.com/inaiat/arbitra/main/README.md): high-level overview and release packaging guide.
 
 ## Core contracts for coding agents

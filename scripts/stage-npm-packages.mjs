@@ -144,12 +144,17 @@ function stageMainPackage(outRoot, version) {
   const pkgDir = join(outRoot, "arbitra");
   mkdirSync(join(pkgDir, "bin"), { recursive: true });
   mkdirSync(join(pkgDir, "skills/arbitra"), { recursive: true });
+  mkdirSync(join(pkgDir, "skills/arbitra-prune"), { recursive: true });
 
   cpSync(join(root, "npm/arbitra/bin/arbitra.mjs"), join(pkgDir, "bin/arbitra.mjs"));
   chmodSync(join(pkgDir, "bin/arbitra.mjs"), 0o755);
   cpSync(join(root, "npm/arbitra/index.mjs"), join(pkgDir, "index.mjs"));
   cpSync(join(root, "npm/arbitra/index.d.ts"), join(pkgDir, "index.d.ts"));
   cpSync(join(root, "skills/arbitra/SKILL.md"), join(pkgDir, "skills/arbitra/SKILL.md"));
+  cpSync(
+    join(root, "skills/arbitra-prune/SKILL.md"),
+    join(pkgDir, "skills/arbitra-prune/SKILL.md"),
+  );
   cpSync(join(root, "README.md"), join(pkgDir, "README.md"));
   cpSync(join(root, "LICENSE"), join(pkgDir, "LICENSE"));
 

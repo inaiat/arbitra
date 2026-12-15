@@ -15,7 +15,7 @@ agy mcp add arbitra arbitra mcp
 claude mcp add arbitra -- arbitra mcp
 ```
 
-For repository-level agent instructions, `arbitra init` writes `.agents/skills/arbitra/SKILL.md` (also browseable in [Agent Skill (`SKILL.md`)](../../skills/arbitra/SKILL.md)). You can also add a short pointer in `AGENTS.md` or `CLAUDE.md`:
+For repository-level agent instructions, `arbitra init` writes `.agents/skills/arbitra/SKILL.md` ([Agent Skill (`SKILL.md`)](../../skills/arbitra/SKILL.md)) and `.agents/skills/arbitra-prune/SKILL.md` ([Catalog Audit Skill (`arbitra-prune`)](../../skills/arbitra-prune/SKILL.md)). You can also add a short pointer in `AGENTS.md` or `CLAUDE.md`:
 
 ```md
 ## Arbitra
@@ -31,12 +31,12 @@ For repository-level agent instructions, `arbitra init` writes `.agents/skills/a
 
 Proposes, decomposes, clarifies, or reconciles a reusable coding preference against stored traits.
 
-| Parameter       | Type       | Required | Description                                                                                                       |
-| --------------- | ---------- | -------- | ----------------------------------------------------------------------------------------------------------------- |
-| `proposedTrait` | `TraitDoc` | Yes      | Proposed trait object (`name`, `subject`, `requirement`, `purpose`, optional `applicability`, `paths`, `context`) |
-| `approved`      | `boolean`  | No       | Must be omitted or `false` on the first call; set `true` only after explicit user approval                        |
-| `approvalId`    | `string`   | No       | One-time token returned by `ApprovalRequired`; bound to the exact proposal and project                            |
-| `projectRoot`   | `string`   | No       | Target repository root when the global MCP server runs in another directory                                       |
+| Parameter       | Type       | Required | Description                                                                                                               |
+| --------------- | ---------- | -------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `proposedTrait` | `TraitDoc` | Yes      | Proposed trait object (`name`, `subject`, `requirement`, `purpose`, optional `applicability`, `paths`, `tier`, `context`) |
+| `approved`      | `boolean`  | No       | Must be omitted or `false` on the first call; set `true` only after explicit user approval                                |
+| `approvalId`    | `string`   | No       | One-time token returned by `ApprovalRequired`; bound to the exact proposal and project                                    |
+| `projectRoot`   | `string`   | No       | Target repository root when the global MCP server runs in another directory                                               |
 
 #### Approval & elicitation contract
 

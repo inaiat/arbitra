@@ -17,7 +17,7 @@ import { searchDocs } from "../src/search.ts";
 const testsDir = import.meta.dirname;
 
 void test("generated docs cover every nav item and all internal links resolve", async () => {
-  assert.equal(SITE_META.pageCount, 12);
+  assert.equal(SITE_META.pageCount, 13);
   assert.ok(SITE_META.configCount >= 18);
   assert.ok(SITE_META.cliCount >= 16);
   assert.ok(SITE_META.mcpCount >= 10);

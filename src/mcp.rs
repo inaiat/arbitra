@@ -31,13 +31,15 @@ const SUPPORTED_PROTOCOL_VERSIONS: &[&str] =
     &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
 const SERVER_INSTRUCTIONS: &str = "\
-Use `derive_trait` to capture durable coding preferences from user corrections or approved idioms, \
+Use `derive_trait` to capture durable coding preferences from user corrections, approved alternative idioms, or stated conventions, \
 and `check_traits` to review edited project files against stored traits. \
+Evaluate the full exchange across turns before finishing: when a reusable preference emerges (even without the words 'always' or 'trait'), \
+apply and verify code changes first, then proactively call `derive_trait` rather than merely mentioning it. \
 Always pass `projectRoot` when working in a repository different from the MCP process working directory. \
 Call `derive_trait` without `approved: true` first: clients supporting MCP elicitation forms prompt the user natively; \
 on `ApprovalRequired`, show the complete preview and only after explicit approval retry the unchanged proposal with `approved: true` and that exact `approvalId`. \
 On `RevisionRequired`, revise the proposal using the returned feedback (or ask what to change) before retrying. \
-Never silence findings by weakening traits or adding ignore directives without justified user approval.";
+Check `summary.status` on every `check_traits` result (zero assessments is not a clean pass) and never silence findings by weakening traits or adding ignore directives without justified user approval.";
 
 const EMPTY_REVISION_GUIDANCE: &str = "\
 Ask the user for revision details using an interactive question with free-text input. \

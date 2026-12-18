@@ -71,6 +71,14 @@ A [skill incluída no projeto](../../../skills/arbitra/SKILL.md) orienta o agent
 
 Vários traits podem compartilhar uma chamada ao modelo. O cache guarda decisões por trait e trecho de código. Ao mudar uma regra, as outras avaliações válidas continuam disponíveis.
 
+## Uma configuração para o monorepo
+
+Se a API e o worker seguem a mesma regra de domínio, o time pode manter um único arquivo de configuração na raiz e versionar o trait uma vez. O campo `paths` define quais pacotes e arquivos a regra cobre.
+
+A CLI e o MCP podem reutilizar as avaliações do mesmo SQLite local. Depois de revisar os dois pacotes, altere apenas a API e repita a revisão. Se o modelo, a regra e o contexto do worker continuarem iguais, o Arbitra reaproveita a avaliação dele sem consultar o modelo novamente.
+
+[Veja como configurar o monorepo e o que fica no SQLite](./configuration.md#monorepo).
+
 ## O que significa uma evidência verificada?
 
 O Arbitra confirma que a citação identifica uma localização única na versão analisada. O modelo ainda pode interpretar mal a regra ou deixar passar um problema. Confirme a avaliação no code review e prefira verificações determinísticas quando possível.

@@ -6,6 +6,35 @@ Arbitra discovers your configuration file by walking upward from the working dir
 
 Partial configs inherit all omitted defaults cleanly — overriding `excludes` alone keeps `codex` as the default provider. Long-lived `arbitra mcp` servers detect edits to both your config file and `.env` and reload automatically on the next request.
 
+## Monorepo
+
+Run `arbitra init` once at the root. The CLI uses the nearest configuration it finds walking up from the working directory. A package-level configuration takes precedence for commands started there. The two configurations do not merge. Use `--config` to select the root configuration explicitly.
+
+| Path at the root        | Contents                                 | Sharing         |
+| ----------------------- | ---------------------------------------- | --------------- |
+| `arbitra.toml`          | Providers and execution settings         | Commit to Git   |
+| `.agents/traits/`       | Shared and package-specific rules        | Commit to Git   |
+| `.arbitra/cache.sqlite` | Cached assessments and local run history | Keep out of Git |
+
+Replace the `paths` field in the [domain ports trait](./why-arbitra.md) with this pattern to cover `packages/api`, `packages/worker` and any other package with the same layout.
+
+```yaml
+paths:
+  - packages/*/src/domain/**/*.ts
+```
+
+To restrict the rule to the API, use `packages/api/src/domain/**/*.ts`. Run these commands from the root.
+
+```sh
+arbitra validate
+arbitra check "packages/*/src/**/*.ts"
+arbitra history --limit 5
+```
+
+For MCP, set `projectRoot` to the absolute path of the monorepo root and select packages with `include`. This keeps trait paths relative to the monorepo.
+
+Each checkout has its own local database by default. The `eval_cache` table can contain source quotes, rationales and suggestions. The `check_history` table stores summaries and metadata. A new clone or a clean CI runner starts without those assessments. See [how Arbitra matches cached results](./detection.md#cache-identity-arbitra-eval-v1).
+
 ## Complete examples
 
 ### TOML (`arbitra.toml`)

@@ -71,6 +71,14 @@ The [bundled skill](../../skills/arbitra/SKILL.md) asks the agent to propose las
 
 Applicable traits can share a model call. Arbitra caches decisions separately by trait and code excerpt, so changing one rule lets other valid entries stay in use.
 
+## One configuration for a monorepo
+
+If the API and worker follow the same domain rule, the team can keep one configuration at the root and commit the trait once. Its `paths` field determines which packages and files the rule covers.
+
+The CLI and MCP can reuse assessments from the same local SQLite database. After checking both packages, edit only the API and run the check again. If the model, rule and worker context stay the same, Arbitra reuses the worker assessment without another model call.
+
+[Configure a monorepo and see what SQLite stores](./configuration.md#monorepo).
+
 ## What verified evidence means
 
 Arbitra verifies that a quote identifies a unique location in the reviewed snapshot. The model can still misinterpret the rule or miss a violation. Confirm the judgment in review and prefer deterministic checks whenever possible.

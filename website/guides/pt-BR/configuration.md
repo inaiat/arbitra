@@ -6,6 +6,35 @@ A busca sobe a partir do diretório atual. Sem configuração, o projeto usa a r
 
 Campos omitidos mantêm os valores padrão. O servidor MCP recarrega a configuração e o `.env` na próxima chamada após uma edição.
 
+## Monorepo
+
+Execute `arbitra init` uma vez na raiz. A CLI usa o arquivo de configuração mais próximo ao subir a partir do diretório atual. Um arquivo dentro de um pacote passa a valer para comandos iniciados ali, sem combinar as duas configurações. Para escolher explicitamente a da raiz, use `--config`.
+
+| Caminho na raiz         | Conteúdo                                   | Compartilhamento     |
+| ----------------------- | ------------------------------------------ | -------------------- |
+| `arbitra.toml`          | Provedores e opções de execução            | Versione no Git      |
+| `.agents/traits/`       | Regras comuns e específicas de cada pacote | Versione no Git      |
+| `.arbitra/cache.sqlite` | Avaliações em cache e histórico local      | Mantenha fora do Git |
+
+No [trait de portas de domínio](./why-arbitra.md), substitua o campo `paths` pelo trecho abaixo para cobrir `packages/api`, `packages/worker` e outros pacotes com a mesma estrutura.
+
+```yaml
+paths:
+  - packages/*/src/domain/**/*.ts
+```
+
+Para restringir a regra à API, use `packages/api/src/domain/**/*.ts`. Na raiz, execute os comandos abaixo.
+
+```sh
+arbitra validate
+arbitra check "packages/*/src/**/*.ts"
+arbitra history --limit 5
+```
+
+No MCP, defina `projectRoot` como o caminho absoluto da raiz e use `include` para selecionar pacotes. Assim, os caminhos do trait continuam relativos ao monorepo.
+
+O banco padrão é local a cada cópia do repositório. A tabela `eval_cache` pode conter citações do código, justificativas e sugestões. A tabela `check_history` guarda resumos e metadados. Um clone novo ou uma execução de CI em ambiente limpo começa sem essas avaliações. Consulte os [critérios de reutilização do cache](./detection.md#chave-do-cache).
+
 ## Exemplos
 
 ### TOML (`arbitra.toml`)

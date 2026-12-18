@@ -1,6 +1,6 @@
 [package]
 name = "arbitra"
-version = "0.1.7"
+version = "0.1.8"
 edition = "2024"
 rust-version = "1.90"
 description = "Calibrate your coding agent to your standards — fast, standalone Rust CLI and MCP server for learned code preferences."

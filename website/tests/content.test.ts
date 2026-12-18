@@ -12,12 +12,14 @@ import {
   type DocPage,
 } from "../src/generated/site-data.ts";
 import { SEARCH_INDEX } from "../src/generated/search-index.ts";
+import * as pt from "../src/generated/pt-BR/site-data.ts";
+import { SEARCH_INDEX as ptIndex } from "../src/generated/pt-BR/search-index.ts";
 import { searchDocs } from "../src/search.ts";
 
 const testsDir = import.meta.dirname;
 
 void test("generated docs cover every nav item and all internal links resolve", async () => {
-  assert.equal(SITE_META.pageCount, 13);
+  assert.equal(SITE_META.pageCount, 14);
   assert.ok(SITE_META.configCount >= 18);
   assert.ok(SITE_META.cliCount >= 16);
   assert.ok(SITE_META.mcpCount >= 10);
@@ -54,6 +56,44 @@ void test("generated docs cover every nav item and all internal links resolve", 
       );
     }
   }
+});
+
+void test("Brazilian Portuguese covers every guide, link and search target", async () => {
+  assert.deepEqual(pt.DOC_SLUGS, DOC_SLUGS);
+  assert.equal(pt.DOC_TITLES["why-arbitra"], "Por que usar o Arbitra?");
+  const pages = new Map<string, DocPage>();
+  const loaded = await Promise.all(Object.values(pt.DOC_LOADERS).map(async (loader) => loader()));
+  for (const page of loaded) {
+    assert.ok(page !== undefined && page.title.length > 0 && page.group.length > 0);
+    const { slug } = page;
+    if (page.source.startsWith("website/guides/")) {
+      assert.equal(page.source, `website/guides/pt-BR/${slug}.md`);
+      assert.match(page.html, /<h1 /u);
+    } else {
+      assert.match(page.title, /\(EN\)$/u);
+    }
+    pages.set(slug, page);
+  }
+  const routes = ptIndex.map(({ route }) => route);
+  for (const page of pages.values()) {
+    for (const match of page.html.matchAll(/href="(#\/docs\/[^"]+)"/gu)) {
+      if (match[1] !== undefined) routes.push(match[1]);
+    }
+  }
+  for (const route of routes) {
+    const [slug, anchor] = route.slice("#/docs/".length).split("#");
+    const target = pages.get(slug ?? "");
+    assert.ok(target, route);
+    if (anchor !== undefined) assert.ok(target.html.includes(`id="${anchor}"`), route);
+  }
+  for (const kind of ["cli", "config", "mcp"]) {
+    const entries = (index: typeof ptIndex) =>
+      index.filter((entry) => entry.kind === kind).map((entry) => entry.title);
+    assert.deepEqual(entries(ptIndex), entries(SEARCH_INDEX));
+  }
+  assert.equal(searchDocs(ptIndex, "configuracao")[0]?.entry.title, "Configuração");
+  assert.equal(searchDocs(ptIndex, "--staged")[0]?.entry.kind, "cli");
+  assert.match(pages.get("detection")?.html ?? "", /class="mermaid-flow"/u);
 });
 
 void test("detection guide renders Mermaid pipeline as interactive flowchart cards", async () => {

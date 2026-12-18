@@ -5,12 +5,14 @@ export interface RankedSearchResult {
   readonly score: number;
 }
 
+const normalize = (text: string) => text.toLowerCase().normalize("NFD").replaceAll(/\p{M}/gu, "");
+
 export const searchDocs = (
   index: readonly SearchEntry[],
   rawQuery: string,
   limit = 16,
 ): readonly RankedSearchResult[] => {
-  const query = rawQuery.trim().toLowerCase();
+  const query = normalize(rawQuery.trim());
   if (query.length === 0) {
     return index
       .filter((entry) => entry.kind === "guide")
@@ -22,9 +24,9 @@ export const searchDocs = (
   const scored: RankedSearchResult[] = [];
 
   for (const entry of index) {
-    const titleLower = entry.title.toLowerCase();
-    const subtitleLower = entry.subtitle.toLowerCase();
-    const keywordsLower = entry.keywords.toLowerCase();
+    const titleLower = normalize(entry.title);
+    const subtitleLower = normalize(entry.subtitle);
+    const keywordsLower = normalize(entry.keywords);
 
     let matchesAll = true;
     let score = 0;

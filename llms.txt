@@ -9,6 +9,8 @@
 
 ## Start here
 
+- [Why Arbitra?](https://raw.githubusercontent.com/inaiat/arbitra/main/website/guides/why-arbitra.md) explains how traits, agent skills and linters work together.
+- [Documentação em português do Brasil](https://inaiat.github.io/arbitra/?lang=pt-BR#/docs/why-arbitra)
 - [Quickstart](https://raw.githubusercontent.com/inaiat/arbitra/main/website/guides/quickstart.md): install via npm or Cargo, run `arbitra init`, create your first trait, and run `arbitra check`.
 - [Writing Traits](https://raw.githubusercontent.com/inaiat/arbitra/main/website/guides/traits.md): YAML frontmatter schema, `paths` globs, optional `tier: fast` routing, multi-directory `trait_dirs` layering, and file-scoped `arbitra-ignore-file` directives.
 - [Git Diffs & CI](https://raw.githubusercontent.com/inaiat/arbitra/main/website/guides/git-workflows.md): `--diff`, `--staged`, `--fail-on`, SARIF 2.1.0 for GitHub Code Scanning, interactive HTML reports (`--format html`), offline `arbitra report`, local `arbitra history`, and SQLite caching.

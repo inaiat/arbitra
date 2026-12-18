@@ -185,18 +185,18 @@ src/routes/readiness.route.ts:34  [VIOLATION 95%]  use-injected-clock
   },
 };
 
-export const renderHeroShowcase = (activeTab: HeroTab): string => {
+export const renderHeroShowcase = (activeTab: HeroTab, pt: boolean): string => {
   const current = HERO_SNIPPETS[activeTab];
   const encoded = encodeBase64Utf8(current.raw);
   return `
     <div class="hero-code-card">
       <div class="hero-code-head">
-        <div class="seg-tabs hero-tabs" role="group" aria-label="Inspect Arbitra workflow">
+        <div class="seg-tabs hero-tabs" role="group" aria-label="${pt ? "Ver fluxo do Arbitra" : "Inspect Arbitra workflow"}">
           ${(
             [
               ["trait", "1. Trait"],
-              ["source", "2. Source"],
-              ["output", "3. Verified Output"],
+              ["source", pt ? "2. Código" : "2. Source"],
+              ["output", pt ? "3. Resultado" : "3. Verified Output"],
             ] as const
           )
             .map(
@@ -210,13 +210,13 @@ export const renderHeroShowcase = (activeTab: HeroTab): string => {
             .join("")}
         </div>
         <div class="code-actions">
-          <button class="code-btn code-btn-copy" type="button" data-copy="${encoded}">Copy</button>
+          <button class="code-btn code-btn-copy" type="button" data-copy="${encoded}">${pt ? "Copiar" : "Copy"}</button>
         </div>
       </div>
       <pre class="hero-pre"><code>${current.render()}</code></pre>
       <div class="hero-type-bar ${current.tone}">
-        <span class="hero-type-badge">${escapeHtml(current.badge)}</span>
-        <code>${escapeHtml(current.summary)}</code>
+        <span class="hero-type-badge">${pt ? { trait: "Trait versionado", source: "Dois casos", output: "Evidência verificada" }[activeTab] : escapeHtml(current.badge)}</span>
+        <code>${pt ? { trait: "Revisão no Git · cache SHA-256", source: "O Tree-sitter preserva a função e identifica imports", output: "2 linhas verificadas · código de saída 1" }[activeTab] : escapeHtml(current.summary)}</code>
       </div>
     </div>
   `;
@@ -352,6 +352,7 @@ arbitra check --staged --fail-on any`,
 export const renderWorkbenchShowcase = (
   provider: ProviderTab,
   client: ClientTab,
+  pt: boolean,
   expanded = false,
 ): string => {
   const prov = PROVIDER_CONFIGS[provider];
@@ -362,15 +363,15 @@ export const renderWorkbenchShowcase = (
     <section class="service-showcase" aria-labelledby="workbench-heading">
       <header class="section-head">
         <div>
-          <h2 id="workbench-heading">Pick your backend. Keep your workflow.</h2>
-          <p class="section-sub">Use your existing SSO coding CLI with zero API keys, connect TypeSafe Jev for dedicated classification, or run completely local on Ollama — then plug into Codex, Claude Code, Antigravity, or CI.</p>
+          <h2 id="workbench-heading">${pt ? "Escolha o provedor para o seu fluxo de trabalho" : "Pick your backend. Keep your workflow."}</h2>
+          <p class="section-sub">${pt ? "Use a sessão da sua CLI, o classificador TypeSafe Jev ou um modelo local com Ollama. Conecte o Arbitra ao agente ou ao CI." : "Use your existing SSO coding CLI with zero API keys, connect TypeSafe Jev for dedicated classification, or run completely local on Ollama — then plug into Codex, Claude Code, Antigravity, or CI."}</p>
         </div>
       </header>
       <div class="stack-workbench">
         <div class="stack-panes">
           <div class="stack-pane">
-            <h3>Configure <code>arbitra.toml</code></h3>
-            <div class="seg-tabs" role="group" aria-label="Model provider">
+            <h3>${pt ? "Configure o <code>arbitra.toml</code>" : "Configure <code>arbitra.toml</code>"}</h3>
+            <div class="seg-tabs" role="group" aria-label="${pt ? "Provedor do modelo" : "Model provider"}">
               ${(["Codex CLI", "Claude CLI", "AGY CLI", "TypeSafe Jev", "Ollama / HTTP"] as const)
                 .map(
                   (name) =>
@@ -379,11 +380,11 @@ export const renderWorkbenchShowcase = (
                 .join("")}
             </div>
             <pre><code>${highlightToml(prov.toml)}</code></pre>
-            <a href="#/docs/providers">${escapeHtml(prov.note)} →</a>
+            <a href="#/docs/providers">${pt ? "Configurar o provedor" : escapeHtml(prov.note)} →</a>
           </div>
           <div class="stack-pane">
-            <h3>Connect your agent or CI</h3>
-            <div class="seg-tabs" role="group" aria-label="Agent or CI client">
+            <h3>${pt ? "Conecte seu agente ou CI" : "Connect your agent or CI"}</h3>
+            <div class="seg-tabs" role="group" aria-label="${pt ? "Agente ou cliente de CI" : "Agent or CI client"}">
               ${(["Codex", "Claude Code", "Antigravity", "GitHub CI"] as const)
                 .map(
                   (name) =>
@@ -392,27 +393,27 @@ export const renderWorkbenchShowcase = (
                 .join("")}
             </div>
             <pre><code>${renderedClient}</code></pre>
-            <a href="${cli.link}">${escapeHtml(cli.linkLabel)} →</a>
+            <a href="${cli.link}">${pt ? "Ver instruções" : escapeHtml(cli.linkLabel)} →</a>
           </div>
         </div>
-        <dl class="route-responses" aria-label="Runtime guarantees">
-          <div><dt>Cache hit</dt><dd><samp>0 model calls · persistent SQLite survives MCP restarts</samp></dd></div>
-          <div><dt>Exit codes</dt><dd><samp>0 clean · 1 findings · 2 zero assessments or error</samp></dd></div>
-          <div><dt>Isolation</dt><dd><samp>Per-project .env · strict projectRoot path boundary</samp></dd></div>
+        <dl class="route-responses" aria-label="${pt ? "Execução" : "Runtime guarantees"}">
+          <div><dt>${pt ? "Uso do cache" : "Cache hit"}</dt><dd><samp>${pt ? "Sem chamadas ao modelo · o SQLite persiste ao reiniciar o MCP" : "0 model calls · persistent SQLite survives MCP restarts"}</samp></dd></div>
+          <div><dt>${pt ? "Códigos de saída" : "Exit codes"}</dt><dd><samp>${pt ? "0 abaixo do limite · 1 limite atingido · 2 sem avaliações ou erro" : "0 clean · 1 findings · 2 zero assessments or error"}</samp></dd></div>
+          <div><dt>${pt ? "Isolamento" : "Isolation"}</dt><dd><samp>${pt ? ".env por projeto · caminhos limitados a projectRoot" : "Per-project .env · strict projectRoot path boundary"}</samp></dd></div>
         </dl>
         <details class="stack-source" ${expanded ? "open" : ""}>
-          <summary>Copy full ${escapeHtml(provider)} + ${escapeHtml(client)} setup</summary>
+          <summary>${pt ? "Copiar configuração de" : "Copy setup for"} ${escapeHtml(provider)} + ${escapeHtml(client)}</summary>
           <div class="code-block">
             <div class="code-header">
               <span>arbitra.toml</span>
-              <div class="code-actions"><button class="code-btn code-btn-copy" type="button" data-copy="${encodeBase64Utf8(prov.toml)}">Copy</button></div>
+              <div class="code-actions"><button class="code-btn code-btn-copy" type="button" data-copy="${encodeBase64Utf8(prov.toml)}">${pt ? "Copiar" : "Copy"}</button></div>
             </div>
             <pre><code>${highlightToml(prov.toml)}</code></pre>
           </div>
           <div class="code-block">
             <div class="code-header">
               <span>${escapeHtml(client)}</span>
-              <div class="code-actions"><button class="code-btn code-btn-copy" type="button" data-copy="${encodeBase64Utf8(cli.code)}">Copy</button></div>
+              <div class="code-actions"><button class="code-btn code-btn-copy" type="button" data-copy="${encodeBase64Utf8(cli.code)}">${pt ? "Copiar" : "Copy"}</button></div>
             </div>
             <pre><code>${renderedClient}</code></pre>
           </div>
@@ -437,8 +438,9 @@ const AI_SNIPPETS: Readonly<
     "proposedTrait": {
       "name": "use-injected-clock",
       "subject": "Wall-clock reads in routes.",
-      "requirement": "Use injected clock, not Temporal.Now.",
-      "purpose": "Keep tests deterministic."
+      "requirement": "Read the current time through the injected clock.",
+      "purpose": "Keep tests deterministic.",
+      "paths": ["src/routes/**/*.ts"]
     }
   }
 }`,
@@ -469,17 +471,17 @@ const AI_SNIPPETS: Readonly<
   },
 };
 
-export const renderAiShowcase = (activeTab: AiTab): string => {
+export const renderAiShowcase = (activeTab: AiTab, pt: boolean): string => {
   const snippet = AI_SNIPPETS[activeTab];
   const encoded = encodeBase64Utf8(snippet.code);
   return `
     <section class="ai-section" aria-labelledby="ai-heading">
       <header class="section-head">
         <div>
-          <h2 id="ai-heading">Give your coding agent durable standards</h2>
-          <p class="section-sub">Stop repeating the same review feedback every session. Arbitra captures corrections through explicit MCP approval, reconciles conflicting rules, and checks diffs with exact line citations.</p>
+          <h2 id="ai-heading">${pt ? "Da conversa ao trait" : "From a conversation to a trait"}</h2>
+          <p class="section-sub">${pt ? "O agente pode propor um trait via MCP. Você revisa as alterações antes de o Arbitra gravá-las." : "An agent can propose a trait through MCP. You review the changes before Arbitra saves them."}</p>
         </div>
-        <div class="seg-tabs" role="group" aria-label="MCP workflow">
+        <div class="seg-tabs" role="group" aria-label="${pt ? "Fluxo MCP" : "MCP workflow"}">
           ${(
             [
               ["derive", "derive_trait"],
@@ -494,27 +496,35 @@ export const renderAiShowcase = (activeTab: AiTab): string => {
             .join("")}
         </div>
       </header>
+      <dl class="review-chat">
+        <dt>${pt ? "Você" : "You"}</dt>
+        <dd>${pt ? "Use o relógio injetado nas rotas para controlarmos a hora nos testes." : "Use the injected clock in routes so we can control time in tests."}</dd>
+        <dt>${pt ? "Agente" : "Agent"}</dt>
+        <dd>${pt ? "Preparei a regra use-injected-clock para src/routes/**/*.ts. Confira a proposta antes de aprovar." : "I drafted use-injected-clock for src/routes/**/*.ts. Please review the proposal before approving it."}</dd>
+        <dt>${pt ? "Você" : "You"}</dt>
+        <dd>${pt ? "Revisei a proposta. Pode salvar o trait e verificar as rotas alteradas." : "I reviewed the proposal. Save the trait and check the changed routes."}</dd>
+      </dl>
       <div class="ai-grid">
         <div class="code-block ai-code">
           <div class="code-header">
             <span>${escapeHtml(snippet.fileLabel)}</span>
             <div class="code-actions">
-              <button class="code-btn code-btn-copy" type="button" data-copy="${encoded}">Copy</button>
+              <button class="code-btn code-btn-copy" type="button" data-copy="${encoded}">${pt ? "Copiar" : "Copy"}</button>
             </div>
           </div>
           <pre><code>${snippet.render()}</code></pre>
         </div>
         <div class="ai-card">
-          <h3>A finding the agent can verify</h3>
+          <h3>${pt ? "Evidências para revisão" : "A finding the agent can verify"}</h3>
           <dl class="contract-fields">
             <div><dt>Trait</dt><dd><code>use-injected-clock</code></dd></div>
-            <div><dt>Evidence</dt><dd><code>verified · lines 25 &amp; 34 (unique quotes)</code></dd></div>
-            <div><dt>Summary</dt><dd><code>findings · 1 assessment · 0 inconclusive</code></dd></div>
+            <div><dt>${pt ? "Evidência" : "Evidence"}</dt><dd><code>${pt ? "linhas 25 e 34 verificadas com citações únicas" : "verified · lines 25 &amp; 34 (unique quotes)"}</code></dd></div>
+            <div><dt>${pt ? "Resumo" : "Summary"}</dt><dd><code>${pt ? "findings · 1 avaliação · 0 inconclusivas" : "findings · 1 assessment · 0 inconclusive"}</code></dd></div>
           </dl>
-          <p>Every quote is verified verbatim against the reviewed snapshot (with CRLF/LF ambiguity checks). On warm re-runs, SQLite serves the same verified findings with zero model calls.</p>
+          <p>${pt ? "O Arbitra confere cada citação na versão analisada. Com todas as avaliações em cache, o SQLite fornece os resultados sem novas chamadas ao modelo." : "Every quote is verified verbatim against the reviewed snapshot (with CRLF/LF ambiguity checks). On warm re-runs, SQLite serves the same verified findings with zero model calls."}</p>
           <div class="ai-actions">
-            <a href="#/docs/mcp-setup">Set up MCP</a>
-            <a href="#/docs/agents/skill">Read SKILL.md</a>
+            <a href="#/docs/mcp-setup">${pt ? "Configurar MCP" : "Set up MCP"}</a>
+            <a href="#/docs/agents/skill">${pt ? "Ler SKILL.md" : "Read SKILL.md"}</a>
             <a href="./llms.txt">llms.txt</a>
           </div>
         </div>
@@ -583,18 +593,47 @@ const BENCH_DATASETS: Readonly<Record<BenchTab, BenchDataset>> = {
   },
 };
 
-export const renderBenchmarkShowcase = (activeTab: BenchTab): string => {
+export const renderBenchmarkShowcase = (activeTab: BenchTab, pt: boolean): string => {
   const data = BENCH_DATASETS[activeTab];
+  const translation = {
+    context: {
+      takeaway: "arquivos com violações detectados",
+      description:
+        "Em 26 casos de seis linguagens, o Arbitra localizou as 16 linhas com violações sem falsos positivos nos 14 controles.",
+      title: "Arquivos identificados",
+      setup: "Imports e aliases distantes · 26 casos · nenhuma chamada adicional",
+      result: "Com contexto distante",
+      baseline: "Sem contexto distante",
+    },
+    cache: {
+      takeaway: "mais rápido com o cache persistente",
+      description:
+        "No serviço TypeScript avaliado, o SQLite permitiu repetir a verificação sem chamadas ao modelo após reiniciar o servidor MCP.",
+      title: "Velocidade relativa da revisão",
+      setup: "202 arquivos TypeScript · 11 traits · 365 avaliações",
+      result: "Com cache SQLite",
+      baseline: "Sem cache",
+    },
+    pairs: {
+      takeaway: "de acerto na localização das 100 violações",
+      description:
+        "O conjunto de teste inclui 100 pares de trechos anteriores e posteriores a mudanças em PRs do pytest, Matplotlib e pandas.",
+      title: "Migrações de código Python",
+      setup: "200 trechos · 20 chamadas · diffs verificados por SHA-256",
+      result: "Linhas exatas",
+      baseline: "Falsos positivos e violações perdidas",
+    },
+  }[activeTab];
   return `
     <section class="bench-section" aria-labelledby="bench-heading">
       <header class="section-head">
-        <h2 id="bench-heading">Measured on real codebases</h2>
-        <div class="seg-tabs" role="group" aria-label="Benchmark workload">
+        <h2 id="bench-heading">${pt ? "Resultados em projetos reais" : "Measured on real codebases"}</h2>
+        <div class="seg-tabs" role="group" aria-label="${pt ? "Cenário do benchmark" : "Benchmark workload"}">
           ${(
             [
-              ["context", "Distant context"],
-              ["cache", "Warm cache"],
-              ["pairs", "100 PR pairs"],
+              ["context", pt ? "Contexto distante" : "Distant context"],
+              ["cache", pt ? "Cache ativo" : "Warm cache"],
+              ["pairs", pt ? "100 pares de PRs" : "100 PR pairs"],
             ] as const
           )
             .map(
@@ -607,16 +646,16 @@ export const renderBenchmarkShowcase = (activeTab: BenchTab): string => {
       <div class="bench-card">
         <div class="bench-comparison">
           <div class="bench-story">
-            <h3><strong>${escapeHtml(data.metric)}</strong>${escapeHtml(data.takeaway)}</h3>
-            <p>${escapeHtml(data.description)}</p>
+            <h3><strong>${escapeHtml(data.metric)}</strong>${escapeHtml(pt ? translation.takeaway : data.takeaway)}</h3>
+            <p>${escapeHtml(pt ? translation.description : data.description)}</p>
           </div>
           <figure class="bench-plot">
-            <figcaption>${escapeHtml(data.title)}<small>${escapeHtml(data.unit)}</small></figcaption>
+            <figcaption>${escapeHtml(pt ? translation.title : data.title)}<small>${pt ? "" : escapeHtml(data.unit)}</small></figcaption>
             ${[data.result, data.baseline]
               .map(
                 (row) => `
               <div class="bench-series">
-                <span>${escapeHtml(row.label)}</span><b>${escapeHtml(row.display)}</b>
+                <span>${escapeHtml(pt ? (row === data.result ? translation.result : translation.baseline) : row.label)}</span><b>${escapeHtml(row.display)}</b>
                 <div class="bench-track" aria-hidden="true"><i style="width:${Math.max(row.value === 0 ? 0 : 3, (100 * row.value) / data.axisMax)}%"></i></div>
               </div>`,
               )
@@ -625,23 +664,23 @@ export const renderBenchmarkShowcase = (activeTab: BenchTab): string => {
           </figure>
         </div>
         <footer class="bench-footer">
-          <span>${escapeHtml(data.setup)}</span>
-          <a href="${data.source}">View methodology &amp; reproduce →</a>
+          <span>${escapeHtml(pt ? translation.setup : data.setup)}</span>
+          <a href="${pt ? "#/docs/benchmarks" : data.source}">${pt ? "Ver metodologia e reproduzir →" : "View methodology &amp; reproduce →"}</a>
         </footer>
       </div>
     </section>
   `;
 };
 
-export const renderBottomCta = (repoUrl: string): string => `
+export const renderBottomCta = (repoUrl: string, pt: boolean): string => `
   <section class="home-cta">
     <div>
-      <h2>Turn code-review feedback into verified checks.</h2>
-      <p>Initialize <code>.agents/traits/</code> in two minutes — zero API keys required with Codex, Claude Code, or Antigravity.</p>
+      <h2>${pt ? "Transforme comentários de revisão em verificações." : "Turn code-review feedback into verified checks."}</h2>
+      <p>${pt ? "Crie seu primeiro trait em <code>.agents/traits/</code> com a sessão do Codex, Claude Code ou Antigravity." : "Initialize <code>.agents/traits/</code> in two minutes — zero API keys required with Codex, Claude Code, or Antigravity."}</p>
     </div>
     <div class="home-cta-actions">
-      <a class="btn btn-primary" href="#/docs/quickstart">Start in 2 minutes →</a>
-      <a class="home-text-link" href="${escapeHtml(repoUrl)}" target="_blank" rel="noopener noreferrer">View on GitHub</a>
+      <a class="btn btn-primary" href="#/docs/quickstart">${pt ? "Começar em 2 minutos →" : "Start in 2 minutes →"}</a>
+      <a class="home-text-link" href="${escapeHtml(repoUrl)}" target="_blank" rel="noopener noreferrer">${pt ? "Ver no GitHub" : "View on GitHub"}</a>
     </div>
   </section>
 `;

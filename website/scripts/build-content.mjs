@@ -22,6 +22,7 @@ const SECTIONS = [
   {
     group: "Getting Started",
     pages: [
+      { slug: "why-arbitra", title: "Why Arbitra?", source: "website/guides/why-arbitra.md" },
       { slug: "quickstart", title: "Quickstart", source: "website/guides/quickstart.md" },
       { slug: "traits", title: "Writing Traits", source: "website/guides/traits.md" },
       { slug: "git-workflows", title: "Git Diffs & CI", source: "website/guides/git-workflows.md" },
@@ -63,11 +64,45 @@ const SECTIONS = [
   },
 ];
 
-const ALL_PAGES = SECTIONS.flatMap((section) =>
-  section.pages.map((page) => ({ ...page, group: section.group })),
-);
+const ptGroups = {
+  "Getting Started": "Introdução",
+  "Configuration & Providers": "Configuração e provedores",
+  "How It Works": "Como funciona",
+  "Coding Agents & MCP": "Agentes e MCP",
+  Reference: "Referência",
+};
 
-const slugByAbsPath = new Map(ALL_PAGES.map((page) => [resolve(repoRoot, page.source), page.slug]));
+const ptTitles = {
+  "why-arbitra": "Por que usar o Arbitra?",
+  quickstart: "Primeiros passos",
+  traits: "Como escrever traits",
+  "git-workflows": "Git e integração contínua",
+  configuration: "Configuração",
+  providers: "Provedores e segurança",
+  detection: "Detecção e evidências",
+  benchmarks: "Benchmarks e validação",
+  "mcp-setup": "Servidor MCP e agentes",
+  cli: "Referência da CLI",
+  "agents/skill": "Skill do agente (EN)",
+  "agents/prune": "Auditoria do catálogo (EN)",
+  "agents/llms": "Índice llms.txt (EN)",
+  overview: "README do projeto (EN)",
+};
+
+const ptSections = SECTIONS.map(({ group, pages }) => ({
+  group: ptGroups[group],
+  pages: pages.map(({ slug, source }) => ({
+    slug,
+    title: ptTitles[slug],
+    source: source.replace("website/guides/", "website/guides/pt-BR/"),
+  })),
+}));
+
+const slugByAbsPath = new Map(
+  [...SECTIONS, ...ptSections].flatMap(({ pages }) =>
+    pages.map(({ source, slug }) => [resolve(repoRoot, source), slug]),
+  ),
+);
 
 const escapeHtml = (value) =>
   value
@@ -79,6 +114,8 @@ const escapeHtml = (value) =>
 const slugify = (text) =>
   text
     .toLowerCase()
+    .normalize("NFD")
+    .replaceAll(/\p{M}/gu, "")
     .replaceAll(/`([^`]+)`/g, "$1")
     .replaceAll(/\[([^\]]+)\]\([^)]+\)/g, "$1")
     .replaceAll(/[^\p{L}\p{N}\s-]/gu, "")
@@ -401,6 +438,7 @@ export const renderMarkdown = (rawMarkdown, sourceFileAbs) => {
   const usedIds = new Map();
   const referenceEntries = [];
   const pageSlug = slugByAbsPath.get(sourceFileAbs);
+  const pt = sourceFileAbs.split(sep).includes("pt-BR");
 
   const uniqueId = (raw) => {
     const base = slugify(raw) || `section-${usedIds.size + 1}`;
@@ -451,7 +489,7 @@ export const renderMarkdown = (rawMarkdown, sourceFileAbs) => {
       const highlighted = highlightCode(codeText, lang);
       const encoded = Buffer.from(codeText, "utf8").toString("base64");
       html.push(
-        `<div class="code-block"><div class="code-header"><span class="code-lang">${escapeHtml(lang)}</span><div class="code-actions"><button class="code-btn code-btn-copy" type="button" data-copy="${encoded}">Copy</button></div></div><pre><code class="lang-${escapeHtml(lang)}">${highlighted}</code></pre></div>`,
+        `<div class="code-block"><div class="code-header"><span class="code-lang">${escapeHtml(lang)}</span><div class="code-actions"><button class="code-btn code-btn-copy" type="button" data-copy="${encoded}">${pt ? "Copiar" : "Copy"}</button></div></div><pre><code class="lang-${escapeHtml(lang)}">${highlighted}</code></pre></div>`,
       );
       continue;
     }
@@ -470,7 +508,7 @@ export const renderMarkdown = (rawMarkdown, sourceFileAbs) => {
       }
 
       html.push(
-        `<h${level} id="${escapeHtml(id)}"><a class="heading-anchor" href="${escapeHtml(resolveLink(`#${id}`, sourceFileAbs))}" aria-label="Link to section">#</a>${renderInline(rawHeading, sourceFileAbs)}</h${level}>`,
+        `<h${level} id="${escapeHtml(id)}"><a class="heading-anchor" href="${escapeHtml(resolveLink(`#${id}`, sourceFileAbs))}" aria-label="${pt ? "Link para a seção" : "Link to section"}">#</a>${renderInline(rawHeading, sourceFileAbs)}</h${level}>`,
       );
       i++;
       continue;
@@ -512,7 +550,7 @@ export const renderMarkdown = (rawMarkdown, sourceFileAbs) => {
         .map((row) => {
           let anchor;
           const plain = row.map(stripMarkdown);
-          if (pageSlug === "configuration" && (headers[0] === "Key" || headers[0] === "Variable")) {
+          if (pageSlug === "configuration" && ["Key", "Variable", "Chave", "Variável"].includes(headers[0])) {
             const title = plain[0] ?? "";
             const desc = plain.at(-1) ?? "";
             anchor = uniqueId(`config-${title}`);
@@ -526,7 +564,7 @@ export const renderMarkdown = (rawMarkdown, sourceFileAbs) => {
             });
           } else if (
             pageSlug === "cli" &&
-            (headers[0] === "Command" || headers[0] === "Flag" || headers[0] === "Command & Flag")
+            ["Command", "Flag", "Command & Flag", "Comando", "Opção", "Comando e opção"].includes(headers[0])
           ) {
             const title = plain[0] ?? "";
             const desc = plain.at(-1) ?? "";
@@ -539,7 +577,7 @@ export const renderMarkdown = (rawMarkdown, sourceFileAbs) => {
               keywords: `${title} ${currentSection.heading} ${plain.join(" ")}`,
               excerpt: desc.slice(0, 180),
             });
-          } else if (pageSlug === "mcp-setup" && headers[0] === "Parameter") {
+          } else if (pageSlug === "mcp-setup" && ["Parameter", "Parâmetro"].includes(headers[0])) {
             const title = plain[0] ?? "";
             const desc = plain.at(-1) ?? "";
             anchor = uniqueId(`mcp-${currentSection.anchor}-${title}`);
@@ -610,11 +648,14 @@ export const renderMarkdown = (rawMarkdown, sourceFileAbs) => {
   return { html: html.join("\n"), toc, sections, referenceEntries };
 };
 
-const buildContent = () => {
+const buildContent = (navigation, localeDir) => {
+  const pages = navigation.flatMap(({ group, pages }) =>
+    pages.map((page) => ({ ...page, group })),
+  );
   const docsPages = {};
   const searchIndex = [];
 
-  for (const page of ALL_PAGES) {
+  for (const page of pages) {
     const absPath = resolve(repoRoot, page.source);
     const raw = readFileSync(absPath, "utf8");
     const { html, toc, sections, referenceEntries } = renderMarkdown(raw, absPath);
@@ -655,12 +696,12 @@ const buildContent = () => {
   const cliCount = searchIndex.filter((entry) => entry.kind === "cli").length;
   const mcpCount = searchIndex.filter((entry) => entry.kind === "mcp").length;
 
-  const navSections = SECTIONS.map((section) => ({
+  const navSections = navigation.map((section) => ({
     group: section.group,
     items: section.pages.map((p) => ({ slug: p.slug, title: p.title })),
   }));
 
-  const outDir = join(websiteDir, "src/generated");
+  const outDir = join(websiteDir, "src/generated", localeDir);
   const pagesDir = join(outDir, "pages");
   mkdirSync(pagesDir, { recursive: true });
 
@@ -715,7 +756,7 @@ export const SITE_META = ${JSON.stringify({
     repo: githubRepo,
     repoUrl,
     siteUrl,
-    pageCount: ALL_PAGES.length,
+    pageCount: pages.length,
     configCount,
     cliCount,
     mcpCount,
@@ -737,16 +778,17 @@ ${loaderEntries.join("\n")}
   );
   writeFileSync(join(outDir, "site-data.ts"), outputContent, "utf8");
 
+  console.log(
+    `Built Arbitra docs (${localeDir || "en"}): ${pages.length} pages, ${configCount} config keys, ${cliCount} CLI entries, ${mcpCount} MCP params, ${searchIndex.length} search entries.`,
+  );
+};
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const publicDir = join(websiteDir, "public");
   mkdirSync(publicDir, { recursive: true });
   copyFileSync(join(repoRoot, "llms.txt"), join(publicDir, "llms.txt"));
   copyFileSync(join(repoRoot, "schema.json"), join(publicDir, "schema.json"));
 
-  console.log(
-    `Built Arbitra docs content: ${ALL_PAGES.length} pages, ${configCount} config keys, ${cliCount} CLI entries, ${mcpCount} MCP params, ${searchIndex.length} search entries.`,
-  );
-};
-
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  buildContent();
+  buildContent(SECTIONS, "");
+  buildContent(ptSections, "pt-BR");
 }

@@ -2,7 +2,7 @@
 
 **Calibrate your coding agent to your standards.**
 
-[Documentation](https://inaiat.github.io/arbitra/) · [Quickstart](https://inaiat.github.io/arbitra/#/docs/quickstart) · [Writing Traits](https://inaiat.github.io/arbitra/#/docs/traits) · [Configuration](https://inaiat.github.io/arbitra/#/docs/configuration) · [MCP Setup](https://inaiat.github.io/arbitra/#/docs/mcp-setup) · [Benchmarks](https://inaiat.github.io/arbitra/#/docs/benchmarks) · [AI / Agent Index (llms.txt)](llms.txt)
+[Documentation](https://inaiat.github.io/arbitra/) · [Português (Brasil)](https://inaiat.github.io/arbitra/?lang=pt-BR#/docs/why-arbitra) · [Why Arbitra?](https://inaiat.github.io/arbitra/#/docs/why-arbitra) · [Quickstart](https://inaiat.github.io/arbitra/#/docs/quickstart) · [Writing Traits](https://inaiat.github.io/arbitra/#/docs/traits) · [Configuration](https://inaiat.github.io/arbitra/#/docs/configuration) · [MCP Setup](https://inaiat.github.io/arbitra/#/docs/mcp-setup) · [Benchmarks](https://inaiat.github.io/arbitra/#/docs/benchmarks) · [AI / Agent Index (llms.txt)](llms.txt)
 
 `arbitra` is a fast, standalone Rust CLI and MCP server that turns engineering feedback into reusable, version-controlled preferences (`.agents/traits/<name>.md`) and reviews code against them — with zero Node/Effect runtime dependencies, persistent SQLite evaluation caching, and pluggable LLM backends (including local `codex`, `agy`, and `claude` CLI SSO logins with zero API keys).
 
@@ -24,7 +24,7 @@
 npm install -g arbitra
 # or as a project devDependency: pnpm add -D arbitra
 
-# Via crates.io (Rust 1.89+)
+# Via crates.io (Rust 1.90+)
 cargo install --locked arbitra
 
 # Or from a local checkout

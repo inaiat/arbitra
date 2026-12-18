@@ -161,6 +161,13 @@ pre {
   color: var(--accent-strong);
 }
 
+.language-link {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--accent-strong);
+}
+
 .search-trigger {
   display: inline-flex;
   align-items: center;
@@ -1468,7 +1475,7 @@ h6:hover .heading-anchor {
   display: none;
 }
 
-@media (max-width: 1140px) {
+@media (max-width: 1250px) {
   .search-detail {
     display: none;
   }
@@ -1502,7 +1509,7 @@ h6:hover .heading-anchor {
   }
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1000px) {
   .bench-comparison,
   .ai-grid {
     grid-template-columns: 1fr;
@@ -1609,8 +1616,27 @@ h6:hover .heading-anchor {
   }
 }
 
-@media (max-width: 380px) {
+@media (max-width: 460px) {
+  .topbar-right a.icon-btn,
   .brand .version-pill {
     display: none;
   }
+}
+
+.review-chat {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 16px;
+  margin: 0 0 24px;
+  padding-inline-start: 16px;
+  border-inline-start: 2px solid var(--accent);
+  line-height: 1.6;
+}
+.review-chat dt {
+  font-weight: 600;
+}
+.review-chat dd {
+  margin: 0;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
 }

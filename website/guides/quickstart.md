@@ -2,9 +2,11 @@
 
 Turn a code-review convention into a version-controlled check in under two minutes. Arbitra ships as a single native Rust binary with built-in support for local SSO coding CLIs (`codex`, `claude`, `agy`) and HTTP decision models.
 
+New to traits? [See how a review comment becomes a check](./why-arbitra.md).
+
 ## 1. Install Arbitra
 
-Choose npm (downloads the prebuilt native binary for your platform) or install from source with Rust 1.89+:
+Choose npm (downloads the prebuilt native binary for your platform) or install from source with Rust 1.90+:
 
 ```sh
 # Via npm

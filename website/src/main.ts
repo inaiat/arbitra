@@ -167,6 +167,7 @@ const renderTopbar = (route: Route): string => {
         <button class="icon-btn" type="button" data-action="toggle-theme" title="${pt ? "Alternar tema" : "Toggle theme"}" aria-label="${pt ? "Alternar tema" : "Toggle theme"}">
           ${state.theme === "dark" ? "☀" : "☾"}
         </button>
+        <a class="icon-btn" href="https://x.com/inaiat_dev" target="_blank" rel="noopener noreferrer" title="X (@inaiat_dev)" aria-label="X (@inaiat_dev)">𝕏</a>
         <a class="icon-btn" href="${escapeHtml(SITE_META.repoUrl)}" target="_blank" rel="noopener noreferrer" title="GitHub" aria-label="GitHub">GH</a>
       </div>
     </header>

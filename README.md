@@ -2,7 +2,7 @@
 
 **Turn code review feedback into reusable engineering standards.**
 
-[Documentation](https://inaiat.github.io/arbitra/) · [Português (Brasil)](https://inaiat.github.io/arbitra/?lang=pt-BR#/docs/why-arbitra) · [Why Arbitra?](https://inaiat.github.io/arbitra/#/docs/why-arbitra) · [Quickstart](https://inaiat.github.io/arbitra/#/docs/quickstart) · [Starter Traits](examples/README.md) · [Configuration](https://inaiat.github.io/arbitra/#/docs/configuration) · [MCP Setup](https://inaiat.github.io/arbitra/#/docs/mcp-setup) · [Benchmarks](https://inaiat.github.io/arbitra/#/docs/benchmarks) · [llms.txt](llms.txt)
+[Documentation](https://inaiat.github.io/arbitra/) · [Português (Brasil)](https://inaiat.github.io/arbitra/?lang=pt-BR#/docs/why-arbitra) · [Why Arbitra?](https://inaiat.github.io/arbitra/#/docs/why-arbitra) · [Quickstart](https://inaiat.github.io/arbitra/#/docs/quickstart) · [Starter Traits](examples/README.md) · [Configuration](https://inaiat.github.io/arbitra/#/docs/configuration) · [MCP Setup](https://inaiat.github.io/arbitra/#/docs/mcp-setup) · [Benchmarks](https://inaiat.github.io/arbitra/#/docs/benchmarks) · [llms.txt](llms.txt) · [X (@inaiat_dev)](https://x.com/inaiat_dev)
 
 You left the same design comment in three pull requests. Next session, a new teammate — or coding agent — makes the same mistake again.
 

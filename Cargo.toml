@@ -1,6 +1,6 @@
 [package]
 name = "arbitra"
-version = "0.1.8"
+version = "0.1.9"
 edition = "2024"
 rust-version = "1.90"
 description = "Turn code review feedback into reusable engineering standards — fast, standalone Rust CLI and MCP server for Markdown traits."

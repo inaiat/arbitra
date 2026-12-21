@@ -3,13 +3,15 @@
   "name": "io.github.inaiat/arbitra",
   "title": "Arbitra",
   "description": "Turn code review feedback into Markdown traits and review code with verified line evidence.",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "websiteUrl": "https://inaiat.github.io/arbitra/",
   "icons": [
     {
       "src": "https://inaiat.github.io/arbitra/icon.png",
       "mimeType": "image/png",
-      "sizes": ["256x256"]
+      "sizes": [
+        "256x256"
+      ]
     }
   ],
   "repository": {
@@ -22,7 +24,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "arbitra",
-      "version": "0.1.8",
+      "version": "0.1.9",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

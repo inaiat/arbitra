@@ -3,23 +3,38 @@ name = "arbitra"
 version = "0.1.8"
 edition = "2024"
 rust-version = "1.90"
-description = "Calibrate your coding agent to your standards — fast, standalone Rust CLI and MCP server for learned code preferences."
+description = "Turn code review feedback into reusable engineering standards — fast, standalone Rust CLI and MCP server for Markdown traits."
 license = "MIT"
 homepage = "https://inaiat.github.io/arbitra/"
 repository = "https://github.com/inaiat/arbitra"
-keywords = ["mcp", "ai", "coding-agent", "lint", "traits"]
+keywords = ["mcp", "ai", "coding-agent", "code-review", "traits"]
 categories = ["command-line-utilities", "development-tools"]
 readme = "README.md"
 exclude = [
     ".github/**",
+    "examples/**",
     "llms.txt",
     "npm/**",
     "package.json",
     "pnpm-lock.yaml",
     "pnpm-workspace.yaml",
     "scripts/**",
+    "server.json",
     "website/**",
 ]
+
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-v{ version }-{ target }.tar.gz"
+bin-dir = "{ bin }{ binary-ext }"
+pkg-fmt = "tgz"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-v{ version }-{ target }.zip"
+pkg-fmt = "zip"
+
+[package.metadata.binstall.overrides.aarch64-pc-windows-msvc]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-v{ version }-{ target }.zip"
+pkg-fmt = "zip"
 
 [dependencies]
 async-trait = "0.1"

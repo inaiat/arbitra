@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const cargoTomlPath = join(root, "Cargo.toml");
 const mainPkgPath = join(root, "npm/arbitra/package.json");
+const serverManifestPath = join(root, "server.json");
 
 export const TARGETS = [
   {
@@ -73,6 +74,10 @@ function readMainManifest() {
   return JSON.parse(readFileSync(mainPkgPath, "utf8"));
 }
 
+function readServerManifest() {
+  return JSON.parse(readFileSync(serverManifestPath, "utf8"));
+}
+
 function checkVersionSync(version) {
   const manifest = readMainManifest();
   const errors = [];
@@ -88,10 +93,24 @@ function checkVersionSync(version) {
       errors.push(`optionalDependencies.${t.pkg} (${depVer}) != Cargo.toml (${version})`);
     }
   }
+  if (existsSync(serverManifestPath)) {
+    const serverManifest = readServerManifest();
+    if (serverManifest.version !== version) {
+      errors.push(`server.json version (${serverManifest.version}) != Cargo.toml (${version})`);
+    }
+    if (manifest.mcpName && serverManifest.name !== manifest.mcpName) {
+      errors.push(`server.json name (${serverManifest.name}) != npm/arbitra/package.json mcpName (${manifest.mcpName})`);
+    }
+    for (const pkg of serverManifest.packages ?? []) {
+      if (pkg.registryType === "npm" && pkg.identifier === manifest.name && pkg.version !== version) {
+        errors.push(`server.json packages[].version (${pkg.version}) != Cargo.toml (${version})`);
+      }
+    }
+  }
   if (errors.length > 0) {
     throw new Error(`Version drift detected:\n- ${errors.join("\n- ")}\nRun \`node scripts/stage-npm-packages.mjs --sync\` to fix.`);
   }
-  console.log(`OK: npm/arbitra/package.json matches Cargo.toml version ${version}.`);
+  console.log(`OK: npm/arbitra/package.json and server.json match Cargo.toml version ${version}.`);
 }
 
 function syncVersion(version) {
@@ -99,7 +118,17 @@ function syncVersion(version) {
   manifest.version = version;
   manifest.optionalDependencies = Object.fromEntries(TARGETS.map((t) => [t.pkg, version]));
   writeFileSync(mainPkgPath, `${JSON.stringify(manifest, null, 2)}\n`);
-  console.log(`Synced npm/arbitra/package.json to version ${version}.`);
+  if (existsSync(serverManifestPath)) {
+    const serverManifest = readServerManifest();
+    serverManifest.version = version;
+    for (const pkg of serverManifest.packages ?? []) {
+      if (pkg.registryType === "npm" && pkg.identifier === manifest.name) {
+        pkg.version = version;
+      }
+    }
+    writeFileSync(serverManifestPath, `${JSON.stringify(serverManifest, null, 2)}\n`);
+  }
+  console.log(`Synced npm/arbitra/package.json and server.json to version ${version}.`);
 }
 
 // npm verifies repository metadata against the workflow producing the attestation.
@@ -156,7 +185,11 @@ function stageMainPackage(outRoot, version) {
     join(root, "skills/arbitra-prune/SKILL.md"),
     join(pkgDir, "skills/arbitra-prune/SKILL.md"),
   );
-  cpSync(join(root, "README.md"), join(pkgDir, "README.md"));
+  const stagedReadme = readFileSync(join(root, "README.md"), "utf8").replaceAll(
+    "(website/public/",
+    "(https://inaiat.github.io/arbitra/",
+  );
+  writeFileSync(join(pkgDir, "README.md"), stagedReadme);
   cpSync(join(root, "LICENSE"), join(pkgDir, "LICENSE"));
 
   const manifest = readMainManifest();

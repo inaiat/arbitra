@@ -1,16 +1,22 @@
 {
   "name": "arbitra",
   "version": "0.1.8",
-  "description": "Calibrate your coding agent to your standards — fast, standalone Rust CLI and MCP server for learned code preferences.",
+  "mcpName": "io.github.inaiat/arbitra",
+  "description": "Turn code review feedback into reusable engineering standards — fast, standalone Rust CLI and MCP server for Markdown traits.",
   "keywords": [
     "mcp",
+    "mcp-server",
     "ai",
     "coding-agent",
+    "code-review",
     "traits",
     "lint",
     "rust",
     "codex",
-    "claude"
+    "claude",
+    "claude-code",
+    "tree-sitter",
+    "sarif"
   ],
   "license": "MIT",
   "homepage": "https://inaiat.github.io/arbitra/",

@@ -4,12 +4,17 @@ Transforme um comentário de revisão em uma regra versionada. Para entender ond
 
 ## 1. Instale o Arbitra
 
-Use o npm para baixar o binário da sua plataforma ou compile com Cargo e Rust 1.90 ou superior.
+Use o npm ou o `cargo-binstall` para baixar o binário pré-compilado da sua plataforma, ou compile com Cargo e Rust 1.90 ou superior.
 
 ```sh
 npm install -g arbitra
-# Ou, com Rust
+# Com cargo-binstall (binário pré-compilado)
+cargo binstall arbitra
+# Ou compilando com Rust
 cargo install --locked arbitra
+
+# Opcional: instalar as skills do agente via skills.sh
+npx skills add inaiat/arbitra
 
 arbitra --version
 ```
@@ -30,7 +35,7 @@ O provedor padrão é a CLI do Codex. Autentique-se com `codex login` ou [config
 
 ## 3. Crie o primeiro trait
 
-Salve o conteúdo abaixo em `.agents/traits/use-injected-clock.md`.
+Salve o conteúdo abaixo em `.agents/traits/use-injected-clock.md` (ou copie exemplos prontos para TypeScript, Rust, Go, Python e segurança na [galeria de traits de exemplo](../../../examples/README.md)).
 
 ```md
 ---

@@ -1,17 +1,32 @@
 # arbitra
 
-**Calibrate your coding agent to your standards.**
+**Turn code review feedback into reusable engineering standards.**
 
-[Documentation](https://inaiat.github.io/arbitra/) · [Português (Brasil)](https://inaiat.github.io/arbitra/?lang=pt-BR#/docs/why-arbitra) · [Why Arbitra?](https://inaiat.github.io/arbitra/#/docs/why-arbitra) · [Quickstart](https://inaiat.github.io/arbitra/#/docs/quickstart) · [Writing Traits](https://inaiat.github.io/arbitra/#/docs/traits) · [Configuration](https://inaiat.github.io/arbitra/#/docs/configuration) · [MCP Setup](https://inaiat.github.io/arbitra/#/docs/mcp-setup) · [Benchmarks](https://inaiat.github.io/arbitra/#/docs/benchmarks) · [AI / Agent Index (llms.txt)](llms.txt)
+[Documentation](https://inaiat.github.io/arbitra/) · [Português (Brasil)](https://inaiat.github.io/arbitra/?lang=pt-BR#/docs/why-arbitra) · [Why Arbitra?](https://inaiat.github.io/arbitra/#/docs/why-arbitra) · [Quickstart](https://inaiat.github.io/arbitra/#/docs/quickstart) · [Starter Traits](examples/README.md) · [Configuration](https://inaiat.github.io/arbitra/#/docs/configuration) · [MCP Setup](https://inaiat.github.io/arbitra/#/docs/mcp-setup) · [Benchmarks](https://inaiat.github.io/arbitra/#/docs/benchmarks) · [llms.txt](llms.txt)
 
-`arbitra` is a fast, standalone Rust CLI and MCP server that turns engineering feedback into reusable, version-controlled preferences (`.agents/traits/<name>.md`) and reviews code against them — with zero Node/Effect runtime dependencies, persistent SQLite evaluation caching, and pluggable LLM backends (including local `codex`, `agy`, and `claude` CLI SSO logins with zero API keys).
+You left the same design comment in three pull requests. Next session, a new teammate — or coding agent — makes the same mistake again.
+
+`arbitra` is a fast, standalone Rust CLI and MCP server that turns recurring engineering feedback into version-controlled Markdown **traits** (`.agents/traits/<name>.md`) and reviews human and AI-generated code against them — locally, via MCP, or in CI — with Tree-sitter context, verified literal line quotes, persistent SQLite caching, and zero-API-key SSO backends (`codex`, `claude`, `agy`).
+
+![Arbitra workflow: turn a Markdown trait into verified line-by-line review findings](website/public/arbitra-showcase.png)
+
+## Where Arbitra fits
+
+| Tool | Question | Example |
+| --- | --- | --- |
+| Linter | Can we decide this from an exact pattern? | Block imports from a specific package. |
+| Skill / `AGENTS.md` / `CLAUDE.md` | How should the agent work? | Create the adapter, register it, and run tests. |
+| **Arbitra trait** | **Does the design respect our decision?** | **Does the domain port expose framework details?** |
+| Test | Does the implementation behave correctly? | Can we restore a saved checkpoint? |
+
+Read [Why Arbitra?](https://inaiat.github.io/arbitra/#/docs/why-arbitra) for a full walkthrough, or browse 10 ready-to-copy rules in the [Starter Traits Gallery](examples/README.md).
 
 ## Highlights
 
-- **Single native binary** — works in any repository (TypeScript, Rust, Go, Python, …) with declarative `arbitra.toml`, `arbitra.jsonc`, or `arbitra.json` configuration backed by a published JSON Schema (`https://inaiat.github.io/arbitra/schema.json` and `arbitra schema`).
+- **Single native binary** — zero runtime dependencies, works in any repository (TypeScript, Rust, Go, Python, …) with declarative `arbitra.toml`, `arbitra.jsonc`, or `arbitra.json` configuration backed by a published JSON Schema (`https://inaiat.github.io/arbitra/schema.json` and `arbitra schema`).
 - **Zero-API-key SSO backends** — delegate structured evaluation/reconciliation directly to your authenticated **`codex`** (`codex login`), **`agy`** (`agy login`), or **`claude`** (Claude Code) CLI using native JSON Schema outputs and automatic anti-recursion guards (`ARBITRA_NESTED=1`).
 - **Native Decision Models & optional two-stage fast tier** — supports **TypeSafe AI Jev** directly (`provider = "typesafe"` → `api.typesafe.ai/v1/systemone`), `openrouter-decisions` (`~typesafe/jev-latest`), and any `openai-compatible` endpoint (OpenAI, Ollama, vLLM, Gemini, OpenRouter chat, corporate LLM gateways), with custom headers and `security.allowed_hosts` (`ARBITRA_ALLOWED_HOSTS`). Configure `[fast_decision_model]` with `verify_findings = true` to screen atomic `tier: fast` traits in milliseconds and escalate only findings to `[decision_model]` for exact evidence and fix suggestions (falling back gracefully when no fast API key is set).
-- **Multi-repo global MCP server with native form elicitation** — supports MCP `elicitation/create` forms (with automatic fallback to `ApprovalRequired` + `RevisionRequired` for clients without elicitation) and `projectRoot` / absolute-path inference so one global MCP entry in Codex, Antigravity, or Claude Code works seamlessly across all your repositories.
+- **Multi-repo global MCP server with native form elicitation** — supports MCP `elicitation/create` forms (with automatic fallback to `ApprovalRequired` + `RevisionRequired` for clients without elicitation) and `projectRoot` / absolute-path inference so one global MCP entry in Codex, Antigravity, or Claude Code works seamlessly across all your repositories. Ships an official MCP Registry manifest ([`server.json`](server.json)).
 - **Compatible trait format** — Markdown files with YAML frontmatter in `.agents/traits/<name>.md` (`name`, `subject`, `requirement`, optional `applicability`, `purpose`, optional `paths`, optional `tier: fast`, and Markdown `context`).
 - **CLI for humans & CI** — review files, Git changes or staged content in human-readable text (with clickable `path:line` links), JSON, SARIF 2.1.0, or self-contained interactive HTML (`--format html -o report.html`). Re-render cached findings offline with `arbitra report` and inspect local decisions with `arbitra history`.
 
@@ -24,11 +39,14 @@
 npm install -g arbitra
 # or as a project devDependency: pnpm add -D arbitra
 
-# Via crates.io (Rust 1.90+)
+# Via cargo-binstall (downloads the prebuilt GitHub Release binary)
+cargo binstall arbitra
+
+# Or compile from crates.io (Rust 1.90+)
 cargo install --locked arbitra
 
-# Or from a local checkout
-cargo install --locked --path .
+# Install the bundled agent skills (arbitra + arbitra-prune) via skills.sh
+npx skills add inaiat/arbitra
 
 arbitra --version
 ```
@@ -116,7 +134,7 @@ If another writer saves an independent rule, Arbitra checks the new or edited ru
 
 ## Trait format
 
-Save this example as `.agents/traits/colocate-small-domain-errors.md`.
+Save this example as `.agents/traits/colocate-small-domain-errors.md`, or copy ready-to-use traits for TypeScript, Rust, Go, Python, and security boundaries from [`examples/README.md`](examples/README.md).
 
 ```markdown
 ---

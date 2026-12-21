@@ -23,6 +23,8 @@
 - [Benchmarks & Validation](https://raw.githubusercontent.com/inaiat/arbitra/main/website/guides/benchmarks.md): reproducible 100-pair Python PR benchmark (`scripts/validate-real-pairs.py`) and contextual detection measurements.
 - [Agent Skill (`SKILL.md`)](https://raw.githubusercontent.com/inaiat/arbitra/main/skills/arbitra/SKILL.md): proactive preference capture and review contract for Codex, Claude Code, and Antigravity.
 - [Catalog Audit Skill (`arbitra-prune`)](https://raw.githubusercontent.com/inaiat/arbitra/main/skills/arbitra-prune/SKILL.md): audit, narrow, calibrate, split, and prune `.agents/traits/` catalogs using local telemetry.
+- [Starter Traits Gallery (`examples/traits/`)](https://github.com/inaiat/arbitra/blob/main/examples/README.md): ten validated Markdown traits for domain ports, deterministic clocks, outbound timeouts, SQL parameterization, Rust, Go, and Python.
+- [Official MCP Registry Manifest (`server.json`)](https://raw.githubusercontent.com/inaiat/arbitra/main/server.json): MCP registry metadata for `io.github.inaiat/arbitra`.
 - [Project README](https://raw.githubusercontent.com/inaiat/arbitra/main/README.md): high-level overview and release packaging guide.
 
 ## Core contracts for coding agents

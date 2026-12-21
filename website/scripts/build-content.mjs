@@ -354,6 +354,24 @@ const isUnsafeScheme = (rawUrl, allowedSchemes) => {
 
 const ALLOWED_LINK_SCHEMES = new Set(["http", "https", "mailto"]);
 const ALLOWED_IMAGE_SCHEMES = new Set(["http", "https"]);
+const websitePublicDir = resolve(websiteDir, "public");
+
+const resolveImage = (src, sourceFileAbs) => {
+  if (isUnsafeScheme(src, ALLOWED_IMAGE_SCHEMES)) return "";
+  if (/^https?:/i.test(src)) return src;
+  const abs = resolve(dirname(sourceFileAbs), src);
+  if (!existsSync(abs)) {
+    throw new Error(
+      `Broken relative image in ${relative(repoRoot, sourceFileAbs)}: ${src}`,
+    );
+  }
+  const relToPublic = relative(websitePublicDir, abs);
+  if (!relToPublic.startsWith("..") && relToPublic !== "") {
+    return `./${relToPublic.split(sep).join("/")}`;
+  }
+  const relToRepo = relative(repoRoot, abs).split(sep).join("/");
+  return `https://raw.githubusercontent.com/${owner}/${repoName}/main/${relToRepo}`;
+};
 
 const formatEscapedInline = (value) => {
   let out = value
@@ -382,7 +400,7 @@ export const renderInline = (text, sourceFileAbs) => {
   );
 
   output = output.replaceAll(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_m, alt, src) => {
-    const safeSrc = isUnsafeScheme(src, ALLOWED_IMAGE_SCHEMES) ? "" : src;
+    const safeSrc = resolveImage(src, sourceFileAbs);
     return stash(`<img src="${escapeHtml(safeSrc)}" alt="${escapeHtml(alt)}" loading="lazy" />`);
   });
 

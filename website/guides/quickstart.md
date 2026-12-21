@@ -6,14 +6,20 @@ New to traits? [See how a review comment becomes a check](./why-arbitra.md).
 
 ## 1. Install Arbitra
 
-Choose npm (downloads the prebuilt native binary for your platform) or install from source with Rust 1.90+:
+Choose npm or `cargo-binstall` (downloads the prebuilt native binary for your platform), or compile from source with Rust 1.90+:
 
 ```sh
 # Via npm
 npm install -g arbitra
 
+# Via cargo-binstall (prebuilt GitHub Release binary)
+cargo binstall arbitra
+
 # Or from source with Cargo
 cargo install --locked arbitra
+
+# Optional: install the bundled agent skills globally via skills.sh
+npx skills add inaiat/arbitra
 ```
 
 Verify the installation:
@@ -46,7 +52,7 @@ With no `arbitra.toml`, Arbitra defaults to the local `codex` CLI (`codex login`
 
 ## 3. Save your first trait
 
-Create `.agents/traits/use-injected-clock.md`:
+Create `.agents/traits/use-injected-clock.md` (or copy ready-made examples for TypeScript, Rust, Go, Python, and security checks from the [Starter Traits Gallery](../../examples/README.md)):
 
 ```md
 ---

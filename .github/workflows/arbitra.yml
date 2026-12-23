@@ -26,4 +26,4 @@ jobs:
           provider: ollama
           model: qwen3:4b-instruct
           cache: true
-          fail-on: never
+          fail-on: violation

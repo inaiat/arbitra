@@ -1,11 +1,6 @@
 name: Arbitra review
 
-on:
-  pull_request:
-    paths:
-      - "src/**/*.rs"
-      - ".github/workflows/*.yml"
-      - ".github/workflows/*.yaml"
+on: pull_request
 
 permissions:
   contents: read
@@ -19,69 +14,16 @@ jobs:
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    services:
-      ollama:
-        image: ollama/ollama:0.40.25@sha256:d77166071334b4e4f1047054cbf9492e444b2d34dcd4b4dea571ef3aeeed896d
-        ports:
-          - 11434:11434
-        env:
-          OLLAMA_NO_CLOUD: "1"
-          OLLAMA_CONTEXT_LENGTH: "8192"
-          OLLAMA_NUM_PARALLEL: "1"
-
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Prepare the local decision model
-        id: model
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          # Deleted files have no content for Arbitra to review.
-          if git diff --quiet --diff-filter=AMT --no-renames "$BASE" HEAD -- \
-            ':(glob)src/**/*.rs' '.github/workflows/*.yml' '.github/workflows/*.yaml'; then
-            echo "No reviewable files remain."
-            exit 0
-          fi
-
-          curl -fsS --retry 4 --retry-connrefused http://127.0.0.1:11434/api/pull \
-            -d '{"model":"qwen3:4b-instruct-2507-q4_K_M","stream":false}' | jq -e '.status == "success"'
-          # Bound generation time on the CPU runner.
-          curl -fsS http://127.0.0.1:11434/api/create -d '{
-            "model": "arbitra-qwen3-4b",
-            "from": "qwen3:4b-instruct-2507-q4_K_M",
-            "parameters": {"num_predict": 512, "repeat_penalty": 1.1},
-            "stream": false
-          }' | jq -e '.status == "success"'
-
-          cat > arbitra.toml <<'TOML'
-          [execution]
-          decision_concurrency = 1
-          max_batch_bytes = 12000
-          history_limit = 0
-
-          [decision_model]
-          provider = "openai-compatible"
-          base_url = "http://127.0.0.1:11434/v1"
-          model = "arbitra-qwen3-4b"
-          timeout_secs = 180
-          TOML
-          echo "ready=true" >> "$GITHUB_OUTPUT"
-
-      - name: Review with the previous published CLI
-        id: review
-        if: steps.model.outputs.ready == 'true'
-        uses: inaiat/arbitra-action@v1
+      - uses: inaiat/arbitra-action@v1
         with:
           version: "0.1.8"
+          provider: ollama
+          model: qwen3:4b-instruct
           cache: true
           fail-on: never
-
-      - name: Show the review in the job summary
-        if: ${{ !cancelled() && steps.review.outputs.report != '' }}
-        env:
-          REPORT: ${{ steps.review.outputs.report }}
-        run: sed 's/^/    /' "$REPORT" >> "$GITHUB_STEP_SUMMARY"

@@ -176,32 +176,30 @@ paths:
   },
 };
 
+export const renderDemo = (pt: boolean): string => {
+  const title = pt ? "Como a senha foi parar no log?" : "Spot the password leak";
+  const play = pt ? "Assistir ao vídeo" : "Watch the demo";
+  return `
+    <div class="hero-demo" id="demo">
+      <video id="demo-video" playsinline preload="none" poster="./arbitra-demo.webp" src="./arbitra-demo.mp4" aria-label="${title}">
+        <track kind="captions" src="./arbitra-demo.en.vtt" srclang="en" label="English" ${pt ? "" : "default"}>
+        <track kind="subtitles" src="./arbitra-demo.pt-BR.vtt" srclang="pt-BR" label="Português (Brasil)" ${pt ? "default" : ""}>
+      </video>
+      <button type="button" class="demo-trigger" data-action="watch-demo" aria-controls="demo-video" aria-label="${play} — ${title} (0:36)">
+        <span class="demo-play" aria-hidden="true">▶︎</span>
+        <strong>${play}</strong>
+        <span class="demo-cc" aria-hidden="true">CC</span>
+        <time datetime="PT36S">0:36</time>
+      </button>
+    </div>
+  `;
+};
+
 export const renderHeroShowcase = (activeTab: HeroTab, pt: boolean): string => {
   const current = HERO_SNIPPETS[activeTab];
   const encoded = encodeBase64Utf8(current.raw);
-  const demoTitle = pt ? "Como a senha foi parar no log?" : "Spot the password leak";
   return `
     <div class="hero-code-card">
-      <button id="demo" class="demo-trigger" type="button" data-action="watch-demo" aria-haspopup="dialog" aria-controls="demo-dialog">
-        <span class="demo-play" aria-hidden="true">▶︎</span>
-        <span>
-          <strong>${demoTitle}</strong>
-          ${pt ? "Assistir à demonstração" : "Watch the demo"}
-        </span>
-        <time datetime="PT36S">0:36</time>
-      </button>
-      <dialog id="demo-dialog" class="modal-backdrop" aria-labelledby="demo-title">
-        <div class="modal-card">
-          <form method="dialog">
-            <strong id="demo-title">${demoTitle}</strong>
-            <button class="icon-btn" aria-label="${pt ? "Fechar vídeo" : "Close video"}">×</button>
-          </form>
-          <video controls playsinline preload="none" src="./arbitra-demo.mp4" aria-labelledby="demo-title">
-            <track kind="captions" src="./arbitra-demo.en.vtt" srclang="en" label="English" ${pt ? "" : "default"}>
-            <track kind="subtitles" src="./arbitra-demo.pt-BR.vtt" srclang="pt-BR" label="Português (Brasil)" ${pt ? "default" : ""}>
-          </video>
-        </div>
-      </dialog>
       <div class="hero-code-head">
         <div class="seg-tabs hero-tabs" role="group" aria-label="${pt ? "Ver fluxo do Arbitra" : "Inspect Arbitra workflow"}">
           ${(

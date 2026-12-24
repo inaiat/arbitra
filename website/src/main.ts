@@ -7,6 +7,7 @@ import {
   renderAiShowcase,
   renderBenchmarkShowcase,
   renderBottomCta,
+  renderDemo,
   renderHeroShowcase,
   renderWorkbenchShowcase,
   type AiTab,
@@ -114,11 +115,17 @@ const initTheme = (): void => {
   document.documentElement.dataset.theme = state.theme;
 };
 
+// Local updates keep an inline demo playing while visitors explore the page.
+const replaceSection = (selector: string, html: string): void => {
+  const section = document.querySelector(selector);
+  if (section) section.outerHTML = html;
+};
+
 const toggleTheme = (): void => {
   state.theme = state.theme === "dark" ? "light" : "dark";
   document.documentElement.dataset.theme = state.theme;
   globalThis.localStorage.setItem("arbitra-theme", state.theme);
-  render();
+  replaceSection(".topbar", renderTopbar(parseHashRoute()));
 };
 
 const renderDocLinks = (slug: string): string =>
@@ -174,11 +181,26 @@ const renderTopbar = (route: Route): string => {
   `;
 };
 
-const renderHome = (): string => {
+const renderInstallBox = (): string => {
   const installCmd = INSTALL_COMMANDS[state.installTab];
   const installTabs = ["npm", "npx", "cargo"] as const;
-
   return `
+    <div class="install-box" role="group" aria-label="${pt ? "Instalar Arbitra" : "Install Arbitra"}">
+      <div class="install-tabs">
+        ${installTabs
+          .map(
+            (tab) =>
+              `<button type="button" class="install-tab ${state.installTab === tab ? "active" : ""}" aria-pressed="${String(state.installTab === tab)}" data-install-tab="${tab}">${tab}</button>`,
+          )
+          .join("")}
+      </div>
+      <span class="install-cmd">${escapeHtml(installCmd)}</span>
+      <button type="button" class="code-btn" data-copy-raw="${escapeHtml(installCmd)}">${pt ? "Copiar" : "Copy"}</button>
+    </div>
+  `;
+};
+
+const renderHome = (): string => `
     <main class="home">
       <section class="hero" aria-labelledby="home-title">
         <div class="hero-grid">
@@ -189,6 +211,9 @@ const renderHome = (): string => {
               <span>${pt ? "CLI em Rust + servidor MCP" : "Rust CLI + MCP Server"}</span>
             </div>
             <h1 id="home-title">${pt ? "Transforme comentários de revisão em <em>regras de engenharia reutilizáveis.</em>" : "Turn code review feedback into <em>reusable engineering standards.</em>"}</h1>
+          </div>
+          ${renderDemo(pt)}
+          <div class="hero-details">
             <p class="hero-sub">
               ${pt ? "Seu time já discutiu essa mudança em outro PR? Registre a decisão em Markdown e use o Arbitra para revisar código escrito por pessoas ou agentes, no terminal, via MCP ou no CI." : "Already discussed this change in another pull request? Save the decision in Markdown. Arbitra checks code written by people or agents against your team’s rules from the CLI, via MCP or in CI."}
             </p>
@@ -198,28 +223,24 @@ const renderHome = (): string => {
                 <a class="btn" href="#/docs/mcp-setup">${pt ? "Conectar MCP" : "Connect MCP"}</a>
                 <a class="home-text-link" href="#/docs/why-arbitra">${pt ? "Por que usar o Arbitra?" : "Why Arbitra?"}</a>
               </div>
-              <div class="install-box" role="group" aria-label="${pt ? "Instalar Arbitra" : "Install Arbitra"}">
-                <div class="install-tabs">
-                  ${installTabs
-                    .map(
-                      (tab) =>
-                        `<button type="button" class="install-tab ${state.installTab === tab ? "active" : ""}" aria-pressed="${String(state.installTab === tab)}" data-install-tab="${tab}">${tab}</button>`,
-                    )
-                    .join("")}
-                </div>
-                <span class="install-cmd">${escapeHtml(installCmd)}</span>
-                <button type="button" class="code-btn" data-copy-raw="${escapeHtml(installCmd)}">${pt ? "Copiar" : "Copy"}</button>
-              </div>
+              ${renderInstallBox()}
             </div>
+            <ul class="hero-proof" aria-label="${pt ? "Destaques" : "Key highlights"}">
+              <li><strong>${pt ? "Binário único em Rust" : "Single Rust binary"}</strong> ${pt ? "sem dependências de execução" : "0 runtime deps"}</li>
+              <li><strong>${pt ? "Sem chave de API" : "Zero API keys"}</strong> via Codex / Claude / AGY SSO</li>
+              <li><strong>${pt ? "Citações verificadas" : "Verified quotes"}</strong> ${pt ? "linhas e regiões SARIF" : "exact line &amp; SARIF regions"}</li>
+              <li><strong>${pt ? "Cache SQLite" : "SQLite cache"}</strong> ${pt ? "persistente" : "survives restarts"}</li>
+            </ul>
           </div>
-          ${renderHeroShowcase(state.heroTab, pt)}
-          <ul class="hero-proof" aria-label="${pt ? "Destaques" : "Key highlights"}">
-            <li><strong>${pt ? "Binário único em Rust" : "Single Rust binary"}</strong> ${pt ? "sem dependências de execução" : "0 runtime deps"}</li>
-            <li><strong>${pt ? "Sem chave de API" : "Zero API keys"}</strong> via Codex / Claude / AGY SSO</li>
-            <li><strong>${pt ? "Citações verificadas" : "Verified quotes"}</strong> ${pt ? "linhas e regiões SARIF" : "exact line &amp; SARIF regions"}</li>
-            <li><strong>${pt ? "Cache SQLite" : "SQLite cache"}</strong> ${pt ? "persistente" : "survives restarts"}</li>
-          </ul>
         </div>
+      </section>
+
+      <section class="hero-grid demo-example" aria-labelledby="example-heading">
+        <div>
+          <h2 id="example-heading">${pt ? "Como a senha foi parar no log?" : "How did a password end up in the logs?"}</h2>
+          <p class="section-sub">${pt ? "O log só precisa do <code>requestId</code>. Os três pontos em <code>...body</code> copiam também o e-mail e a senha. Veja a regra em Markdown e a correção sugerida pelo Arbitra." : "The log only needs the <code>requestId</code>. The three dots in <code>...body</code> copy the email and password too. Explore the Markdown rule and the fix Arbitra suggests."}</p>
+        </div>
+        ${renderHeroShowcase(state.heroTab, pt)}
       </section>
 
       <section class="adoption-section" aria-labelledby="fit-heading">
@@ -284,7 +305,6 @@ const renderHome = (): string => {
       ${renderBottomCta(SITE_META.repoUrl, pt)}
     </main>
   `;
-};
 
 const renderDocs = (page: DocPage): string => {
   const index = ALL_ORDERED_SLUGS.indexOf(page.slug);
@@ -442,7 +462,7 @@ const openSearch = async (): Promise<void> => {
 
 const toggleMenu = (): void => {
   state.sidebarOpen = !state.sidebarOpen;
-  render();
+  replaceSection(".topbar", renderTopbar(parseHashRoute()));
   document.querySelector<HTMLButtonElement>(".mobile-menu-btn")?.focus({ preventScroll: true });
 };
 
@@ -454,35 +474,24 @@ document.addEventListener("click", (event: MouseEvent) => {
   const action = actionEl?.dataset.action;
 
   if (action === "watch-demo") {
-    const dialog = document.querySelector<HTMLDialogElement>("#demo-dialog");
-    const video = dialog?.querySelector("video");
-    if (!dialog || !video) return;
-    dialog.showModal();
+    const video = document.querySelector<HTMLVideoElement>("#demo-video");
+    if (!video) return;
+    video.controls = true;
+    video.focus({ preventScroll: true });
     // WebKit can leave both tracks disabled despite the default attribute.
     const captions = video.querySelector<HTMLTrackElement>("track[default]");
     if (captions?.readyState === HTMLTrackElement.NONE) captions.track.mode = "showing";
-    dialog.addEventListener(
-      "close",
-      () => {
-        video.load();
-        actionEl?.focus({ preventScroll: true });
-      },
-      { once: true },
-    );
     void video.play().catch(() => {
-      if (dialog.open) video.focus();
+      video.controls = false;
+      actionEl?.focus({ preventScroll: true });
     });
-    return;
-  }
-  if (target instanceof HTMLDialogElement) {
-    target.close();
     return;
   }
   if (action === "open-search") {
     void openSearch();
     return;
   }
-  if (action === "close-search") {
+  if (target === searchDialog || action === "close-search") {
     searchDialog.close();
     return;
   }
@@ -500,7 +509,7 @@ document.addEventListener("click", (event: MouseEvent) => {
     const tab = installBtn.dataset.installTab;
     if (tab === "npm" || tab === "npx" || tab === "cargo") {
       state.installTab = tab;
-      render();
+      replaceSection(".install-box", renderInstallBox());
       document
         .querySelector<HTMLButtonElement>(`[data-install-tab="${tab}"]`)
         ?.focus({ preventScroll: true });
@@ -513,7 +522,7 @@ document.addEventListener("click", (event: MouseEvent) => {
     const tab = heroBtn.dataset.heroTab;
     if (tab === "trait" || tab === "source" || tab === "output") {
       state.heroTab = tab;
-      render();
+      replaceSection(".hero-code-card", renderHeroShowcase(tab, pt));
       document
         .querySelector<HTMLButtonElement>(`[data-hero-tab="${tab}"]`)
         ?.focus({ preventScroll: true });
@@ -526,7 +535,7 @@ document.addEventListener("click", (event: MouseEvent) => {
     const tab = aiBtn.dataset.aiTab;
     if (tab === "derive" || tab === "check" || tab === "skill") {
       state.aiTab = tab;
-      render();
+      replaceSection(".ai-section", renderAiShowcase(tab, pt));
       document
         .querySelector<HTMLButtonElement>(`[data-ai-tab="${tab}"]`)
         ?.focus({ preventScroll: true });
@@ -539,7 +548,7 @@ document.addEventListener("click", (event: MouseEvent) => {
     const tab = benchBtn.dataset.benchTab;
     if (tab === "context" || tab === "cache" || tab === "pairs") {
       state.benchTab = tab;
-      render();
+      replaceSection(".bench-section", renderBenchmarkShowcase(tab, pt));
       document
         .querySelector<HTMLButtonElement>(`[data-bench-tab="${tab}"]`)
         ?.focus({ preventScroll: true });
@@ -611,7 +620,7 @@ document.addEventListener("input", (event: Event) => {
 });
 
 document.addEventListener("keydown", (event: KeyboardEvent) => {
-  if (event.isComposing || document.querySelector("#demo-dialog[open]")) return;
+  if (event.isComposing) return;
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
     event.preventDefault();
     if (searchDialog.open) searchDialog.close();

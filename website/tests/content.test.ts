@@ -14,23 +14,28 @@ import {
 import { SEARCH_INDEX } from "../src/generated/search-index.ts";
 import * as pt from "../src/generated/pt-BR/site-data.ts";
 import { SEARCH_INDEX as ptIndex } from "../src/generated/pt-BR/search-index.ts";
-import { renderHeroShowcase } from "../src/home-sections.ts";
+import { renderDemo } from "../src/home-sections.ts";
 import { searchDocs } from "../src/search.ts";
 
 const testsDir = import.meta.dirname;
 
-void test("home demo loads on demand and defaults to the page language", () => {
+void test("home shows the video poster before inline playback with localized captions", () => {
   for (const language of ["en", "pt-BR"]) {
-    const html = renderHeroShowcase("source", language === "pt-BR");
-    assert.match(html, /<button id="demo" [^>]*data-action="watch-demo"/u);
-    assert.match(html, /<video [^>]*preload="none"/u);
-    assert.doesNotMatch(html, /autoplay/u);
+    const html = renderDemo(language === "pt-BR");
+    assert.match(html, /id="demo"/u);
+    assert.match(
+      html,
+      /<video [^>]*playsinline[^>]*preload="none"[^>]*poster="\.\/arbitra-demo\.webp"/u,
+    );
+    assert.match(html, /<button [^>]*data-action="watch-demo"[^>]*aria-controls="demo-video"/u);
+    assert.ok(html.includes(language === "en" ? "Watch the demo" : "Assistir ao vídeo"));
+    assert.doesNotMatch(html, /autoplay|<dialog/u);
     assert.deepEqual(
       [...html.matchAll(/<track [^>]*srclang="([^"]+)"[^>]* default>/gu)].map((match) => match[1]),
       [language],
     );
-    const media = [...html.matchAll(/src="\.\/([^"]+)"/gu)];
-    assert.equal(media.length, 3);
+    const media = [...html.matchAll(/(?:src|poster)="\.\/([^"]+)"/gu)];
+    assert.equal(media.length, 4);
     for (const [, file] of media) {
       assert.ok(
         file !== undefined && existsSync(resolve(testsDir, "../public", file)),

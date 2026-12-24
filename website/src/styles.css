@@ -234,8 +234,14 @@ pre {
 }
 
 .hero-intro {
+  align-self: end;
   min-width: 0;
   text-align: left;
+}
+
+.hero-details {
+  align-self: start;
+  min-width: 0;
 }
 
 .hero-eyebrow {
@@ -315,8 +321,15 @@ pre {
   font-weight: 650;
 }
 
-.hero-code-card {
+.hero-demo {
   grid-area: 1 / 2 / 3 / 3;
+  position: relative;
+  container-type: inline-size;
+  scroll-margin-top: calc(var(--nav-h) + 16px);
+}
+
+.hero-demo,
+.hero-code-card {
   min-width: 0;
   max-width: 100%;
   border-radius: 14px;
@@ -328,53 +341,110 @@ pre {
   color-scheme: dark;
 }
 
-.demo-trigger {
-  display: flex;
-  scroll-margin-top: calc(var(--nav-h) + 16px);
-  align-items: center;
-  gap: 14px;
+.hero-demo video {
+  display: block;
   width: 100%;
-  padding: 16px 18px;
-  border: 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  background: linear-gradient(105deg, #32271b, #1b1c23 70%);
-  color: #cbd5e1;
-  text-align: left;
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-  outline-offset: -3px;
+  background: #0a0b0e;
 }
 
-.demo-trigger strong {
-  display: block;
+.hero-demo video:not(:fullscreen) {
+  /* Keep space for two subtitle lines and the controls below the recording's content. */
+  height: max(100cqw, 80cqw + 96px);
+  object-position: top;
+}
+
+.hero-demo video::cue {
+  font-size: clamp(12px, 4cqw, 24px);
+}
+
+.hero-demo video[controls] + .demo-trigger {
+  display: none;
+}
+
+.demo-trigger {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 3cqw;
+  width: 100%;
+  height: 100%;
+  /* The bottom quarter of the poster is clear of code and log output. */
+  padding: 73% 6% 0;
+  border: 0;
+  background: transparent;
   color: #f8fafc;
-  font-size: 17px;
-  line-height: 1.4;
-  letter-spacing: -0.02em;
-  text-wrap: balance;
+  font: inherit;
+  cursor: pointer;
+}
+
+.demo-trigger:focus-visible,
+.hero-demo video:focus-visible {
+  outline: 3px solid #fbbf24;
+  outline-offset: -4px;
 }
 
 .demo-play {
   display: grid;
   place-items: center;
   flex: none;
-  width: 44px;
-  height: 44px;
+  width: clamp(44px, 14cqw, 76px);
+  aspect-ratio: 1;
   padding-left: 3px;
   border-radius: 50%;
   background: #fbbf24;
   color: #1a1102;
-  font-size: 18px;
+  font-size: clamp(20px, 6cqw, 32px);
+  line-height: 1;
+  box-shadow: 0 0 0 1.3cqw rgb(251 191 36 / 10%);
 }
 
 .demo-trigger:hover .demo-play {
   background: #fde68a;
+  box-shadow: 0 0 0 1.3cqw rgb(251 191 36 / 20%);
+}
+
+.demo-trigger strong {
+  font-size: clamp(15px, 4.5cqw, 24px);
+  letter-spacing: -0.025em;
+}
+
+.demo-cc {
+  margin-left: auto;
+  border: 1.5px solid currentColor;
+  border-radius: 4px;
+  padding: 0.08em 0.22em;
+  font-size: clamp(10px, 2.5cqw, 14px);
+  font-weight: 700;
+  line-height: 1.1;
 }
 
 .demo-trigger time {
-  margin-left: auto;
+  font-size: clamp(13px, 3.6cqw, 18px);
   font-family: var(--font-mono);
+}
+
+@container (max-width: 280px) {
+  .demo-cc {
+    display: none;
+  }
+  .demo-trigger time {
+    margin-left: auto;
+  }
+}
+
+.demo-example {
+  border-top: 1px solid var(--border-strong);
+  padding-block: clamp(32px, 5vw, 60px);
+  row-gap: 22px;
+}
+
+.demo-example h2 {
+  text-wrap: balance;
+}
+
+.demo-example .section-sub code {
+  color: var(--text);
 }
 
 .hero-code-head {
@@ -702,7 +772,8 @@ pre {
   margin-bottom: 20px;
 }
 
-.section-head h2 {
+.section-head h2,
+.demo-example h2 {
   margin: 0 0 6px;
   font-size: clamp(1.75rem, 3.1vw, 2.65rem);
   line-height: 1.2;
@@ -1439,41 +1510,6 @@ h6:hover .heading-anchor {
   overflow: hidden;
 }
 
-body:has(#demo-dialog[open]) {
-  overflow: hidden;
-}
-
-#demo-dialog[open] {
-  align-items: center;
-  padding: 12px;
-}
-
-#demo-dialog .modal-card {
-  max-width: min(680px, 100dvh - 150px);
-  container-type: inline-size;
-}
-
-#demo-dialog form {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 12px 8px 16px;
-}
-
-#demo-dialog video {
-  display: block;
-  width: 100%;
-  /* Reserve space below the square recording for the native controls. */
-  height: calc(100cqw + 60px);
-  object-position: top;
-  background: #0c0d10;
-}
-
-#demo-dialog video::cue {
-  font-size: clamp(13px, 4cqw, 26px);
-}
-
 .modal-input-row {
   display: flex;
   align-items: center;
@@ -1602,15 +1638,42 @@ body:has(#demo-dialog[open]) {
   }
 }
 
-@media (max-width: 1020px) {
+@media (max-width: 900px) {
   .hero-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-  .hero-code-card {
+  .hero-demo {
     grid-area: auto;
+    width: min(100%, 520px, max(320px, 100svh - 265px));
+    justify-self: center;
+    margin-block: 6px 22px;
   }
-  .hero-proof {
-    margin-top: 24px;
+}
+
+@media (orientation: landscape) and (max-height: 680px) and (min-width: 560px) {
+  .hero {
+    padding-top: 14px;
+  }
+  .hero .hero-grid {
+    grid-template-columns: minmax(0, 1fr) min(48%, max(236px, 100svh - 124px));
+  }
+  .hero-demo {
+    grid-area: 1 / 2 / 3 / 3;
+    align-self: start;
+    width: 100%;
+    margin: 0;
+  }
+  .hero-demo video:not(:fullscreen) {
+    max-height: calc(100svh - 80px);
+  }
+  @media (max-width: 760px) {
+    .hero-demo {
+      grid-row: 1;
+    }
+    .hero-details {
+      grid-column: 1 / -1;
+      margin-top: 20px;
+    }
   }
 }
 
@@ -1673,10 +1736,6 @@ body:has(#demo-dialog[open]) {
 }
 
 @media (max-width: 600px) {
-  .demo-trigger {
-    gap: 10px;
-    padding: 14px 12px;
-  }
   .hero-code-card .hero-tabs .seg-tab {
     padding-inline: 6px;
   }
@@ -1736,6 +1795,22 @@ body:has(#demo-dialog[open]) {
   .topbar-right a.icon-btn,
   .brand .version-pill {
     display: none;
+  }
+}
+
+@media (max-width: 380px) {
+  .hero {
+    padding-top: 16px;
+  }
+  .hero-eyebrow {
+    font-size: 11.5px;
+    gap: 5px;
+    padding-inline: 9px;
+    margin-bottom: 10px;
+  }
+  .hero h1 {
+    font-size: 8.25vw;
+    margin-bottom: 8px;
   }
 }
 

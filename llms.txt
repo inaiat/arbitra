@@ -1,30 +1,32 @@
 # Arbitra
 
-> Calibrate your coding agent to your standards: a fast, standalone Rust CLI and MCP server that
-> captures durable engineering preferences as version-controlled Markdown traits
-> (`.agents/traits/<name>.md`) and reviews code against them with Tree-sitter context, distant
-> import/alias resolution, exact verified line evidence, and persistent SQLite caching.
+> Turn code review feedback into reusable engineering standards: a fast, standalone Rust CLI and
+> MCP server that captures durable engineering preferences as version-controlled Markdown traits
+> (`.agents/traits/<name>.md`) and reviews human and AI-generated code against them with
+> Tree-sitter context, distant import/alias resolution, exact verified line evidence, persistent
+> SQLite caching, and zero-API-key SSO or Ollama CI backends.
 
 - [Arbitra documentation](https://inaiat.github.io/arbitra/)
 
 ## Start here
 
-- [Why Arbitra?](https://raw.githubusercontent.com/inaiat/arbitra/main/website/guides/why-arbitra.md) explains how traits, agent skills and linters work together.
+- [Why Arbitra?](https://raw.githubusercontent.com/inaiat/arbitra/main/website/guides/why-arbitra.md): how traits, agent skills, linters, and tests fit together, plus FAQ.
 - [Documentação em português do Brasil](https://inaiat.github.io/arbitra/?lang=pt-BR#/docs/why-arbitra)
-- [Quickstart](https://raw.githubusercontent.com/inaiat/arbitra/main/website/guides/quickstart.md): install via npm or Cargo, run `arbitra init`, create your first trait, and run `arbitra check`.
+- [Quickstart](https://raw.githubusercontent.com/inaiat/arbitra/main/website/guides/quickstart.md): install via npm, `cargo-binstall`, or Cargo, run `arbitra init`, create your first trait, and run `arbitra check`.
 - [Writing Traits](https://raw.githubusercontent.com/inaiat/arbitra/main/website/guides/traits.md): YAML frontmatter schema, `paths` globs, optional `tier: fast` routing, multi-directory `trait_dirs` layering, and file-scoped `arbitra-ignore-file` directives.
-- [Git Diffs & CI](https://raw.githubusercontent.com/inaiat/arbitra/main/website/guides/git-workflows.md): `--diff`, `--staged`, `--fail-on`, SARIF 2.1.0 for GitHub Code Scanning, interactive HTML reports (`--format html`), offline `arbitra report`, local `arbitra history`, and SQLite caching.
-- [Configuration (`arbitra.toml` / `arbitra.jsonc` / `arbitra.json`)](https://raw.githubusercontent.com/inaiat/arbitra/main/website/guides/configuration.md): full reference for `$schema`, `trait_dirs`, `excludes`, `execution.*`, `decision_model.*`, `fast_decision_model.*`, `language_model.*`, and `security.allowed_hosts`.
+- [Starter Traits Gallery](https://raw.githubusercontent.com/inaiat/arbitra/main/website/guides/starter-traits.md): ten validated, copy-ready Markdown traits for security (password/PII log leaks, SQL parameterization, boundary validation), domain architecture, deterministic clocks, outbound timeouts, Rust, Go, and Python (raw files in [`examples/traits/`](https://github.com/inaiat/arbitra/tree/main/examples/traits)).
+- [Git Diffs & CI](https://raw.githubusercontent.com/inaiat/arbitra/main/website/guides/git-workflows.md): `--diff`, `--staged`, `--fail-on`, `inaiat/arbitra-action@v1` (zero-API-key Ollama CI + SQLite caching + `provider: project` with SARIF 2.1.0 for GitHub Code Scanning), interactive HTML reports (`--format html`), offline `arbitra report`, and local `arbitra history`.
+- [Configuration (`arbitra.toml` / `arbitra.jsonc` / `arbitra.json`)](https://raw.githubusercontent.com/inaiat/arbitra/main/website/guides/configuration.md): full reference for `$schema`, `trait_dirs`, `excludes`, `execution.*`, `decision_model.*`, built-in provider defaults, `fast_decision_model.*`, `language_model.*`, `security.allowed_hosts`, and `RUST_LOG`.
 - [JSON Schema (`schema.json`)](https://inaiat.github.io/arbitra/schema.json): canonical Draft 2020-12 JSON Schema covering `arbitra.toml`, `arbitra.jsonc`, and `arbitra.json` (also via `arbitra schema`).
-- [Providers & Security](https://raw.githubusercontent.com/inaiat/arbitra/main/website/guides/providers.md): zero-API-key SSO backends (`codex`, `agy`, `claude`), TypeSafe Jev (`typesafe`), `openrouter-decisions`, two-stage fast-tier verification (`verify_findings`), `openai-compatible`, per-project `.env` isolation, and `ARBITRA_ALLOWED_HOSTS`.
+- [Providers & Security](https://raw.githubusercontent.com/inaiat/arbitra/main/website/guides/providers.md): zero-API-key SSO backends (`codex`, `agy`, `claude`), local Ollama tips (`qwen3:4b-instruct`, `max_traits_per_batch = 1`), TypeSafe Jev (`typesafe`), `openrouter-decisions`, two-stage fast-tier verification (`verify_findings`), `openai-compatible`, per-project `.env` isolation, and `ARBITRA_ALLOWED_HOSTS`.
 - [Detection & Evidence](https://raw.githubusercontent.com/inaiat/arbitra/main/website/guides/detection.md): Tree-sitter chunking, `source.bindings`, two-stage `tier: fast` routing, multi-branch `additionalEvidence`, literal quote verification, CRLF/LF normalization, and cache keys.
-- [MCP Server & Coding Agents](https://raw.githubusercontent.com/inaiat/arbitra/main/website/guides/mcp-setup.md): `derive_trait` approval/elicitation protocol, `check_traits`, `projectRoot` boundary isolation, and multi-repo setup.
-- [CLI Reference](https://raw.githubusercontent.com/inaiat/arbitra/main/website/guides/cli.md): all subcommands (`check`, `report`, `list`, `validate`, `history`, `cache`), flags (`--format html`, `-o/--output`), and exit codes.
-- [Benchmarks & Validation](https://raw.githubusercontent.com/inaiat/arbitra/main/website/guides/benchmarks.md): reproducible 100-pair Python PR benchmark (`scripts/validate-real-pairs.py`) and contextual detection measurements.
+- [MCP Server & Coding Agents](https://raw.githubusercontent.com/inaiat/arbitra/main/website/guides/mcp-setup.md): setup for Codex, Claude Code, Antigravity, Cursor, VS Code, Windsurf, Zed, and Claude Desktop (`mcpServers` JSON), `derive_trait` approval/elicitation protocol, `check_traits`, and `projectRoot` boundary isolation.
+- [CLI Reference](https://raw.githubusercontent.com/inaiat/arbitra/main/website/guides/cli.md): global `--config`, all subcommands (`init`, `mcp`, `check`, `report`, `list`, `validate`, `schema`, `history`, `cache clear`), flags, exit codes, and `RUST_LOG` diagnostics.
+- [Benchmarks & Validation](https://raw.githubusercontent.com/inaiat/arbitra/main/website/guides/benchmarks.md): reproducible 100-pair Python PR benchmark (`scripts/validate-real-pairs.py`), 26-case distant-context suite, and 202-file SQLite cache speedup.
 - [Agent Skill (`SKILL.md`)](https://raw.githubusercontent.com/inaiat/arbitra/main/skills/arbitra/SKILL.md): proactive preference capture and review contract for Codex, Claude Code, and Antigravity.
 - [Catalog Audit Skill (`arbitra-prune`)](https://raw.githubusercontent.com/inaiat/arbitra/main/skills/arbitra-prune/SKILL.md): audit, narrow, calibrate, split, and prune `.agents/traits/` catalogs using local telemetry.
-- [Starter Traits Gallery (`examples/traits/`)](https://github.com/inaiat/arbitra/blob/main/examples/README.md): ten validated Markdown traits for domain ports, deterministic clocks, outbound timeouts, SQL parameterization, Rust, Go, and Python.
 - [Official MCP Registry Manifest (`server.json`)](https://raw.githubusercontent.com/inaiat/arbitra/main/server.json): MCP registry metadata for `io.github.inaiat/arbitra`.
+- [Arbitra Action (`inaiat/arbitra-action`)](https://github.com/inaiat/arbitra-action): composite GitHub Action for PR reviews with local Ollama or project providers and per-PR SQLite caching.
 - [Project README](https://raw.githubusercontent.com/inaiat/arbitra/main/README.md): high-level overview and release packaging guide.
 
 ## Core contracts for coding agents

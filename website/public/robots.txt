@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://inaiat.github.io/arbitra/sitemap.xml

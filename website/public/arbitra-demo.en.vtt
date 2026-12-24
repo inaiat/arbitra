@@ -1,0 +1,38 @@
+WEBVTT
+
+00:00:02.250 --> 00:00:04.540
+These three dots
+just logged a password.
+
+00:00:05.010 --> 00:00:06.951
+We only wanted a request ID.
+
+00:00:07.221 --> 00:00:09.600
+The spread copied the entire login form.
+
+00:00:10.010 --> 00:00:12.962
+How many times have you written,
+“Don’t log credentials”?
+
+00:00:13.362 --> 00:00:17.338
+With Arbitra, save that feedback
+as a Markdown rule in your repo.
+
+00:00:17.708 --> 00:00:20.816
+On the next pull request,
+have Arbitra check the diff.
+
+00:00:21.186 --> 00:00:24.621
+It flags line nine, quotes the code,
+and suggests a fix.
+
+00:00:25.131 --> 00:00:26.374
+Remove the spread.
+
+00:00:26.864 --> 00:00:29.963
+Same request ID.
+No password in the logs.
+
+00:00:30.423 --> 00:00:34.312
+Arbitra is open source.
+Try it on your next pull request.

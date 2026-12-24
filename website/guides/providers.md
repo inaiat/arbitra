@@ -1,6 +1,6 @@
 # Providers & Security
 
-Arbitra separates **decision evaluation** (`[decision_model]`) from **trait synthesis/reconciliation** (`[language_model]`). You can use local zero-API-key SSO CLIs for everything, pair a fast dedicated decision model like TypeSafe Jev with a local CLI, or route through an internal OpenAI-compatible gateway.
+Arbitra separates **decision evaluation** (`[decision_model]`) from **trait synthesis/reconciliation** (`[language_model]`). You can use local zero-API-key SSO CLIs for everything, pair a fast dedicated decision model like TypeSafe Jev with a local CLI, run locally on Ollama, or route through an internal OpenAI-compatible gateway.
 
 ## Local CLI SSO providers (zero API keys)
 
@@ -18,7 +18,7 @@ effort = "low"
 provider = "codex"
 ```
 
-Reuses your authenticated `codex login` session via `codex exec --ephemeral --ignore-user-config --ignore-rules -s read-only --output-schema ...`.
+Reuses your authenticated `codex login` session via `codex exec --ephemeral --ignore-user-config --ignore-rules --skip-git-repo-check -s read-only --output-schema ...`.
 
 ### Claude Code CLI (`claude`)
 
@@ -85,23 +85,42 @@ verify_findings = true
 
 Mark atomic traits with `tier: fast` in their YAML frontmatter. Clean files finish in milliseconds on Stage 1 (cached in SQLite), while any `violation` or `inconclusive` automatically escalates to `[decision_model]` for confirmation, exact line verification, rationale, and fix suggestion. Teammates without `OPENROUTER_API_KEY` automatically fall back to `[decision_model]` with zero config edits.
 
-### Local Ollama or OpenAI-compatible gateway (`openai-compatible`)
+### Local Ollama (`openai-compatible`, zero API keys)
+
+Run completely offline on your laptop or inside GitHub Actions (via `inaiat/arbitra-action@v1` with `provider: ollama`):
 
 ```toml
+[execution]
+# Isolate one trait per call on smaller 4B–7B models to prevent rule confusion or output truncation
+max_traits_per_batch = 1
+
 [decision_model]
 provider = "openai-compatible"
 base_url = "http://localhost:11434/v1"
-model = "qwen2.5-coder:14b"
+model = "qwen3:4b-instruct"
 strict_json_schema = false
 
 [language_model]
 provider = "openai-compatible"
 base_url = "http://localhost:11434/v1"
-model = "qwen2.5-coder:14b"
+model = "qwen3:4b-instruct"
 strict_json_schema = false
 ```
 
-For corporate gateways that require extra headers, expand credentials from environment variables without committing secrets:
+> [!TIP]
+> **Choosing an Ollama model:** `qwen3:4b-instruct` runs well on CPU-only CI runners (and is the default in `arbitra-action`). On Apple Silicon or local GPUs, `qwen2.5-coder:14b` or larger gives stronger judgment on nuanced architectural rules. Always set `strict_json_schema = false` for Ollama, and keep `max_traits_per_batch = 1` on compact models — SQLite caches each trait independently so warm re-runs stay instant.
+
+### OpenAI, Gemini, or corporate OpenAI-compatible gateway
+
+Whenever you specify a custom `base_url`, always declare `api_key_env` explicitly so Arbitra sends the `Authorization: Bearer` header. Expand extra tenant headers from environment variables without committing secrets:
+
+```toml
+[decision_model]
+provider = "openai-compatible"
+base_url = "https://api.openai.com/v1"
+model = "gpt-4.1-mini"
+api_key_env = "OPENAI_API_KEY"
+```
 
 ```toml
 [decision_model]

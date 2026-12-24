@@ -88,7 +88,8 @@ Generate with `arbitra init --format jsonc` (or `--format json`):
 }
 ```
 
-> Tip: For offline or air-gapped Node/TypeScript repositories, point `"$schema"` to `"./node_modules/arbitra/schema.json"`.
+> [!TIP]
+> For offline or air-gapped Node/TypeScript repositories, point `"$schema"` to `"./node_modules/arbitra/schema.json"`.
 
 ## Top-level keys
 
@@ -104,7 +105,7 @@ Generate with `arbitra init --format jsonc` (or `--format json`):
 | Key                              | Type      | Default                 | Description                                                                                                                                 |
 | -------------------------------- | --------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | `execution.decision_concurrency` | `integer` | `4`                     | Max concurrent decision-model batch requests (`>= 1`)                                                                                       |
-| `execution.max_traits_per_batch` | `integer` | `16`                    | Max uncached traits grouped into a single model call per chunk (`>= 1`)                                                                     |
+| `execution.max_traits_per_batch` | `integer` | `16`                    | Max uncached traits grouped into a single model call per chunk (`>= 1`; set `1` for small local Ollama models)                              |
 | `execution.max_batch_bytes`      | `integer` | `24000`                 | Byte budget for serialized chunk payload + trait questions (`>= 1024`)                                                                      |
 | `execution.chunk_lines`          | `integer` | `200`                   | Target review lines per chunk before Tree-sitter boundary alignment (`>= 1`)                                                                |
 | `execution.context_lines`        | `integer` | `12`                    | Neighboring lines per side (`contextBefore`/`contextAfter`) and line cap for distant `source.bindings` (`0` disables both)                  |
@@ -126,6 +127,20 @@ Generate with `arbitra init --format jsonc` (or `--format json`):
 | `effort`             | `string`  | none             | Optional reasoning effort passed to CLI providers (e.g. `low`, `medium`, `high`)                                                                     |
 | `headers`            | `table`   | `{}`             | Extra HTTP headers with `${VAR_NAME}` placeholder expansion from process env or project `.env`                                                       |
 | `timeout_secs`       | `integer` | `120`            | Request / subprocess timeout in seconds                                                                                                              |
+
+### Built-in provider defaults
+
+When `base_url`, `model`, or `api_key_env` are omitted, Arbitra applies these defaults:
+
+| Provider                   | Default `base_url` (request path)                         | Default `model`        | Default `api_key_env` (only when `base_url` is unset) |
+| -------------------------- | --------------------------------------------------------- | ---------------------- | ----------------------------------------------------- |
+| `codex` / `claude` / `agy` | Local CLI (no HTTP)                                       | CLI default            | None (reuses local SSO login)                         |
+| `typesafe`                 | `https://api.typesafe.ai/v1` (`POST /v1/systemone`)       | `jev-latest`           | `TYPESAFE_API_KEY`                                    |
+| `openrouter-decisions`     | `https://openrouter.ai/api` (`POST /api/alpha/decisions`) | `~typesafe/jev-latest` | `OPENROUTER_API_KEY`                                  |
+| `openai-compatible`        | `https://openrouter.ai/api/v1` (`POST /chat/completions`) | `openai/gpt-4.1-mini`  | `OPENROUTER_API_KEY`                                  |
+
+> [!IMPORTANT]
+> **Custom `base_url` rule:** Whenever you set a custom `base_url` (such as `https://api.openai.com/v1` or an internal gateway), Arbitra does **not** assume `OPENROUTER_API_KEY` or `TYPESAFE_API_KEY`. Set `api_key_env` explicitly if your endpoint expects a Bearer token, or leave it unset for unauthenticated local servers like Ollama (`http://localhost:11434/v1`).
 
 ## `[fast_decision_model]` (optional)
 
@@ -153,3 +168,4 @@ Accepts all `[decision_model]` keys (`provider`, `base_url`, `model`, `api_key_e
 | `ARBITRA_ALLOWED_HOSTS` | Process env or project `.env` | Comma-separated host allowlist (e.g. `llm.internal,*.corp.local`). Process environment takes precedence over `.env` |
 | `ARBITRA_NESTED`        | Internal subprocess guard     | Set to `1` when spawning child CLI providers to disable nested MCP tools and prevent recursion                      |
 | `ARBITRA_BINARY_PATH`   | npm launcher                  | Override path to a locally compiled `arbitra` binary instead of the optional native npm package                     |
+| `RUST_LOG`              | CLI / MCP diagnostics         | Tracing filter for `stderr` logs (default `warn`; set `RUST_LOG=arbitra=debug` to trace provider calls and routing) |

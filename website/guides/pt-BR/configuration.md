@@ -88,6 +88,7 @@ Use `arbitra init --format jsonc` ou `arbitra init --format json`.
 }
 ```
 
+> [!TIP]
 > Para trabalhar offline, indique `./node_modules/arbitra/schema.json` no campo `$schema`.
 
 ## Chaves principais
@@ -101,15 +102,15 @@ Use `arbitra init --format jsonc` ou `arbitra init --format json`.
 
 ## `[execution]`
 
-| Chave                            | Tipo      | Padrão                  | Descrição                                                                        |
-| -------------------------------- | --------- | ----------------------- | -------------------------------------------------------------------------------- |
-| `execution.decision_concurrency` | `integer` | `4`                     | Máximo de lotes simultâneos do modelo principal (mínimo 1).                      |
-| `execution.max_traits_per_batch` | `integer` | `16`                    | Máximo de traits sem cache por chamada para cada trecho (mínimo 1).              |
-| `execution.max_batch_bytes`      | `integer` | `24000`                 | Orçamento em bytes para código e perguntas serializados (mínimo 1024).           |
-| `execution.chunk_lines`          | `integer` | `200`                   | Meta de linhas por trecho antes do ajuste pelo Tree-sitter (mínimo 1).           |
-| `execution.context_lines`        | `integer` | `12`                    | Linhas vizinhas de cada lado e limite de `source.bindings`. Zero desativa ambos. |
-| `execution.history_limit`        | `integer` | `100`                   | Revisões concluídas em `check_history`. Zero desativa o histórico.               |
-| `execution.cache_path`           | `string`  | `.arbitra/cache.sqlite` | Caminho do banco SQLite de histórico e cache relativo à raiz do projeto.         |
+| Chave                            | Tipo      | Padrão                  | Descrição                                                                                            |
+| -------------------------------- | --------- | ----------------------- | ---------------------------------------------------------------------------------------------------- |
+| `execution.decision_concurrency` | `integer` | `4`                     | Máximo de lotes simultâneos do modelo principal (mínimo 1).                                          |
+| `execution.max_traits_per_batch` | `integer` | `16`                    | Máximo de traits sem cache por chamada em cada trecho (mínimo 1; use `1` em modelos locais menores). |
+| `execution.max_batch_bytes`      | `integer` | `24000`                 | Orçamento em bytes para código e perguntas serializados (mínimo 1024).                               |
+| `execution.chunk_lines`          | `integer` | `200`                   | Meta de linhas por trecho antes do ajuste pelo Tree-sitter (mínimo 1).                               |
+| `execution.context_lines`        | `integer` | `12`                    | Linhas vizinhas de cada lado e limite de `source.bindings`. Zero desativa ambos.                     |
+| `execution.history_limit`        | `integer` | `100`                   | Revisões concluídas em `check_history`. Zero desativa o histórico.                                   |
+| `execution.cache_path`           | `string`  | `.arbitra/cache.sqlite` | Caminho do banco SQLite de histórico e cache relativo à raiz do projeto.                             |
 
 ## `[decision_model]` e `[language_model]`
 
@@ -126,6 +127,20 @@ O primeiro avalia código e identifica relações entre traits. O segundo separa
 | `effort`             | `string`  | nenhum      | Esforço de raciocínio, como `low`, `medium` ou `high`.                                                                        |
 | `headers`            | `table`   | `{}`        | Cabeçalhos adicionais com expansão de `${VAR_NAME}` pelo ambiente ou `.env`.                                                  |
 | `timeout_secs`       | `integer` | `120`       | Tempo limite da requisição ou do subprocesso em segundos.                                                                     |
+
+### Padrões internos por provedor
+
+Quando `base_url`, `model` ou `api_key_env` não são informados, o Arbitra aplica os seguintes valores padrão:
+
+| Provedor                   | `base_url` padrão (rota HTTP)                             | `model` padrão         | `api_key_env` padrão (apenas sem `base_url` customizado) |
+| -------------------------- | --------------------------------------------------------- | ---------------------- | -------------------------------------------------------- |
+| `codex` / `claude` / `agy` | CLI local (sem HTTP)                                      | Padrão da CLI          | Nenhum (reutiliza o login SSO local)                     |
+| `typesafe`                 | `https://api.typesafe.ai/v1` (`POST /v1/systemone`)       | `jev-latest`           | `TYPESAFE_API_KEY`                                       |
+| `openrouter-decisions`     | `https://openrouter.ai/api` (`POST /api/alpha/decisions`) | `~typesafe/jev-latest` | `OPENROUTER_API_KEY`                                     |
+| `openai-compatible`        | `https://openrouter.ai/api/v1` (`POST /chat/completions`) | `openai/gpt-4.1-mini`  | `OPENROUTER_API_KEY`                                     |
+
+> [!IMPORTANT]
+> **Regra para `base_url` customizado:** sempre que você informar um `base_url` próprio (como `https://api.openai.com/v1` ou um proxy corporativo), o Arbitra **não** assume `OPENROUTER_API_KEY` nem `TYPESAFE_API_KEY`. Defina `api_key_env` explicitamente se o endpoint exigir Bearer token, ou omita para servidores locais sem autenticação como o Ollama (`http://localhost:11434/v1`).
 
 ## `[fast_decision_model]` (opcional)
 
@@ -148,8 +163,9 @@ O modelo rápido aceita as chaves do modelo principal e as opções abaixo.
 
 ## Variáveis de ambiente
 
-| Variável                | Escopo             | Descrição                                                                            |
-| ----------------------- | ------------------ | ------------------------------------------------------------------------------------ |
-| `ARBITRA_ALLOWED_HOSTS` | Ambiente ou `.env` | Hosts separados por vírgulas. O ambiente do processo tem prioridade sobre o arquivo. |
-| `ARBITRA_NESTED`        | Subprocessos       | O valor `1` desativa as ferramentas MCP nos processos filhos para evitar recursão.   |
-| `ARBITRA_BINARY_PATH`   | Inicializador npm  | Caminho de um binário compilado localmente para substituir o pacote nativo opcional. |
+| Variável                | Escopo              | Descrição                                                                                         |
+| ----------------------- | ------------------- | ------------------------------------------------------------------------------------------------- |
+| `ARBITRA_ALLOWED_HOSTS` | Ambiente ou `.env`  | Hosts separados por vírgulas. O ambiente do processo tem prioridade sobre o arquivo.              |
+| `ARBITRA_NESTED`        | Subprocessos        | O valor `1` desativa as ferramentas MCP nos processos filhos para evitar recursão.                |
+| `ARBITRA_BINARY_PATH`   | Inicializador npm   | Caminho de um binário compilado localmente para substituir o pacote nativo opcional.              |
+| `RUST_LOG`              | Diagnóstico CLI/MCP | Filtro de logs em `stderr` (padrão `warn`; use `RUST_LOG=arbitra=debug` para depurar provedores). |

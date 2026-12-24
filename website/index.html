@@ -4,11 +4,14 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="canonical" href="https://inaiat.github.io/arbitra/" />
+    <link rel="alternate" hreflang="en" href="https://inaiat.github.io/arbitra/" />
+    <link rel="alternate" hreflang="pt-BR" href="https://inaiat.github.io/arbitra/?lang=pt-BR" />
+    <link rel="alternate" hreflang="x-default" href="https://inaiat.github.io/arbitra/" />
     <link rel="alternate" type="text/plain" title="Arbitra llms.txt" href="./llms.txt" />
     <title>Arbitra — Turn code review feedback into reusable engineering standards.</title>
     <meta
       name="description"
-      content="Turn recurring feedback into Markdown rules. Review human and AI-generated code against your team’s standards from the CLI, via MCP, or in CI."
+      content="Turn recurring code review feedback into versioned Markdown traits. Review human and AI-generated code locally, via MCP, or in GitHub Actions with zero API keys."
     />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Arbitra" />
@@ -19,7 +22,7 @@
     />
     <meta
       property="og:description"
-      content="Turn recurring feedback into Markdown rules. Review human and AI-generated code against your team’s standards from the CLI, via MCP, or in CI."
+      content="Spot subtle issues like spreading a password into logs. Save team standards in Markdown and check code via CLI, MCP, or zero-API-key Ollama CI."
     />
     <meta property="og:image" content="https://inaiat.github.io/arbitra/og-image.png" />
     <meta property="og:image:type" content="image/png" />
@@ -27,7 +30,7 @@
     <meta property="og:image:height" content="630" />
     <meta
       property="og:image:alt"
-      content="Arbitra — Turn code review feedback into reusable standards with verified line quotes and SQLite caching."
+      content="Arbitra — Turn code review feedback into reusable standards: catching a password leak in login.ts with verified line quotes and SQLite caching."
     />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:creator" content="@inaiat_dev" />
@@ -37,12 +40,12 @@
     />
     <meta
       name="twitter:description"
-      content="Turn recurring feedback into Markdown rules. Review human and AI-generated code against your team’s standards from the CLI, via MCP, or in CI."
+      content="Spot subtle issues like spreading a password into logs. Save team standards in Markdown and check code via CLI, MCP, or zero-API-key Ollama CI."
     />
     <meta name="twitter:image" content="https://inaiat.github.io/arbitra/og-image.png" />
     <meta
       name="twitter:image:alt"
-      content="Arbitra — Turn code review feedback into reusable standards with verified line quotes and SQLite caching."
+      content="Arbitra — Turn code review feedback into reusable standards: catching a password leak in login.ts with verified line quotes and SQLite caching."
     />
     <link rel="apple-touch-icon" href="./icon.png" />
     <link
@@ -50,9 +53,49 @@
       type="image/svg+xml"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23f59e0b'/%3E%3Cpath d='M13.9 9h4.2l5.6 14h-3.8l-1.1-3h-5.6l-1.1 3H8.3L13.9 9zm.4 8h3.4L16 12.4 14.3 17z' fill='%231a1102'/%3E%3C/svg%3E"
     />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Arbitra",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Linux, macOS, Windows",
+        "url": "https://inaiat.github.io/arbitra/",
+        "codeRepository": "https://github.com/inaiat/arbitra",
+        "license": "https://opensource.org/licenses/MIT",
+        "description": "Standalone Rust CLI and MCP server that turns recurring code review feedback into version-controlled Markdown traits with verified line quotes, Tree-sitter context, SQLite caching, and zero-API-key SSO or Ollama CI backends.",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+      }
+    </script>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <noscript>
+        <main
+          style="
+            max-width: 760px;
+            margin: 40px auto;
+            padding: 0 20px;
+            font-family: system-ui, sans-serif;
+          "
+        >
+          <h1>Arbitra — Turn code review feedback into reusable engineering standards.</h1>
+          <p>
+            Standalone Rust CLI and MCP server for version-controlled Markdown traits
+            (<code>.agents/traits/</code>) with Tree-sitter context, verified literal line quotes,
+            persistent SQLite caching, and zero-API-key SSO or Ollama CI backends.
+          </p>
+          <pre><code>npm install -g arbitra
+cargo binstall arbitra
+arbitra init &amp;&amp; arbitra check --diff</code></pre>
+          <p>
+            <a href="./llms.txt">llms.txt</a> · <a href="./schema.json">JSON Schema</a> ·
+            <a href="https://github.com/inaiat/arbitra">GitHub</a> ·
+            <a href="https://github.com/inaiat/arbitra-action">Arbitra Action</a>
+          </p>
+        </main>
+      </noscript>
+    </div>
     <dialog id="doc-search" class="modal-backdrop" aria-label="Search documentation">
       <div class="modal-card">
         <div class="modal-input-row">

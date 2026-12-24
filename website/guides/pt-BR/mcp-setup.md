@@ -1,25 +1,43 @@
 # Servidor MCP e agentes
 
-O Arbitra usa JSON-RPC 2.0 bidirecional por stdio. As versões de MCP aceitas são `2025-11-25`, `2025-06-18`, `2025-03-26` e `2024-11-05`.
+Registre o **`arbitra mcp`** uma única vez globalmente e use em todos os seus repositórios. O Arbitra usa JSON-RPC 2.0 bidirecional por stdio e aceita as versões de protocolo MCP `2025-11-25`, `2025-06-18`, `2025-03-26` e `2024-11-05`.
 
 ## Registre o servidor
 
-Escolha o comando do seu cliente. Em outros clientes MCP, configure o executável `arbitra` com o argumento `mcp`.
+### Codex, Antigravity e Claude Code (CLI)
 
 ```sh
 # Codex
 codex mcp add arbitra -- arbitra mcp
 
-# Antigravity
+# Antigravity (AGY)
 agy mcp add arbitra arbitra mcp
 
 # Claude Code
 claude mcp add arbitra -- arbitra mcp
 ```
 
-O `arbitra init` instala as skills de [revisão](../../../skills/arbitra/SKILL.md) e de [auditoria](../../../skills/arbitra-prune/SKILL.md). Você também pode incluir estas instruções em `AGENTS.md` ou `CLAUDE.md`.
+### Cursor, VS Code, Windsurf, Zed e Claude Desktop (JSON)
+
+Em qualquer cliente MCP configurado via JSON (como `.cursor/mcp.json`, `.vscode/mcp.json`, Windsurf, Zed ou `claude_desktop_config.json`), registre o `arbitra` como servidor stdio:
+
+```json
+{ "mcpServers": { "arbitra": { "command": "arbitra", "args": ["mcp"] } } }
+```
+
+Se preferir não instalar o `arbitra` globalmente, use `npx`:
+
+```json
+{ "mcpServers": { "arbitra": { "command": "npx", "args": ["-y", "arbitra", "mcp"] } } }
+```
+
+### Instruções no repositório e skills incluídas
+
+O `arbitra init` instala as skills de [revisão](../../../skills/arbitra/SKILL.md) e de [auditoria](../../../skills/arbitra-prune/SKILL.md). Você também pode incluir estas instruções em `AGENTS.md` ou `CLAUDE.md`:
 
 ```md
+## Arbitra
+
 - Proponha preferências recorrentes com `derive_trait` e aguarde aprovação.
 - Após editar o código, execute `check_traits` com `projectRoot` e `diffBase: "HEAD"`.
 - Confira `summary.status`. Zero avaliações significa que nada foi revisado.
@@ -65,4 +83,12 @@ Avalia arquivos do projeto com cache persistente em SQLite.
 
 ## Isolamento e recarga
 
-Ao compartilhar o servidor entre projetos, informe `projectRoot` com um diretório existente. Caminhos que escapam da raiz são rejeitados. A configuração e o `.env` de cada projeto são recarregados na chamada seguinte à edição. Com `ARBITRA_NESTED=1`, os subprocessos recebem uma lista vazia de ferramentas para evitar recursão.
+Um único processo global `arbitra mcp` atende vários repositórios com segurança:
+
+- **Fronteira estrita de `projectRoot`:** caminhos relativos (`../outro/segredo.ts`), caminhos absolutos externos, links simbólicos e globs que escapam da raiz são rejeitados antes de qualquer leitura.
+- **Isolamento de `.env` por projeto:** cada repositório mantém seu próprio mapa de variáveis sem alterar o ambiente global do processo.
+- **Recarga automática:** alterações em `arbitra.toml` ou `.env` são detectadas na chamada seguinte.
+- **Proteção contra recursão:** com `ARBITRA_NESTED=1`, os subprocessos filhos recebem `tools/list` vazio (`[]`).
+
+> [!TIP]
+> Se o cliente MCP falhar ao iniciar o `arbitra`, rode `arbitra validate` no repositório para validar o provedor e conferir se o binário está no `PATH`, ou informe o caminho absoluto no campo `command`.

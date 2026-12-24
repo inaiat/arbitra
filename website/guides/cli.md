@@ -6,6 +6,14 @@ arbitra [--config <PATH>] <COMMAND>
 
 The global `--config <PATH>` option points to an explicit `arbitra.toml`, `arbitra.jsonc`, or `arbitra.json`. When omitted, Arbitra discovers the config file upward from the current working directory (falling back to the Git root).
 
+## Global options
+
+| Flag              | Default         | Description                                                                                                        |
+| ----------------- | --------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `--config <PATH>` | auto-discovered | Explicit path to `arbitra.toml`, `arbitra.jsonc`, or `arbitra.json` (can be passed before or after the subcommand) |
+| `-V`, `--version` | —               | Print the installed Arbitra CLI version                                                                            |
+| `-h`, `--help`    | —               | Print usage information for `arbitra` or any subcommand                                                            |
+
 ## Subcommands
 
 | Command               | Summary                                                                                                                           |
@@ -38,18 +46,33 @@ The global `--config <PATH>` option points to an explicit `arbitra.toml`, `arbit
 
 ### Exit codes
 
+**`arbitra check`:**
+
 - `0` — At least one assessment ran and findings stayed below `--fail-on`.
 - `1` — Findings met or exceeded `--fail-on`.
 - `2` — Zero assessments ran (`no-traits`, `no-files`, `no-eligible-files`) or an execution/configuration error occurred.
 
+**`arbitra report` (offline cached report):**
+
+- `0` — Rendered cached findings below `--fail-on`, or `--fail-on never` (default) even when `pending_assessments > 0`.
+- `1` — Cached findings met or exceeded `--fail-on` (or an execution/configuration error occurred).
+- `2` — `--fail-on` is `violation` or `any` and zero cached assessments matched (`summary.assessments == 0`).
+
+When uncached chunks exist, `arbitra report` reports `summary.pending_assessments` in JSON/SARIF/HTML and prints the pending count in `human` output without calling any model.
+
 ## Other subcommand flags
 
-| Command & Flag                | Default      | Description                                                                                                        |
-| ----------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------ |
-| `arbitra init --format <FMT>` | `toml`       | Config format to generate: `toml` (`arbitra.toml`), `jsonc` (`arbitra.jsonc`), or `json` (`arbitra.json`)          |
-| `arbitra init --force`        | `false`      | Overwrite existing config file, `.arbitra/.gitignore`, and bundled `SKILL.md` files                                |
-| `arbitra report [INCLUDE]...` | project root | Render cached findings (`--diff`, `--staged`, `--traits`, `--format`, `-o/--output`, `--fail-on`, default `never`) |
-| `arbitra list --json`         | `false`      | Output effective trait documents as JSON                                                                           |
-| `arbitra history --limit <N>` | `10`         | Show the latest `N` completed reviews                                                                              |
-| `arbitra history --json`      | `false`      | Emit JSON including per-file decisions, line ranges, revisions, and cache usage                                    |
-| `arbitra history --clear`     | `false`      | Delete recorded history rows without clearing cached assessments                                                   |
+| Command & Flag                | Default      | Description                                                                                                                           |
+| ----------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `arbitra init --format <FMT>` | `toml`       | Config format to generate: `toml` (`arbitra.toml`), `jsonc` (`arbitra.jsonc`), or `json` (`arbitra.json`)                             |
+| `arbitra init --force`        | `false`      | Overwrite existing config file, `.arbitra/.gitignore`, and bundled `SKILL.md` files                                                   |
+| `arbitra report [INCLUDE]...` | project root | Render cached findings (`--diff`, `--staged`, `--traits`, `--circumstances`, `--format`, `-o/--output`, `--fail-on`, default `never`) |
+| `arbitra list --json`         | `false`      | Output effective trait documents as JSON                                                                                              |
+| `arbitra history --limit <N>` | `10`         | Show the latest `N` completed reviews                                                                                                 |
+| `arbitra history --json`      | `false`      | Emit JSON including per-file decisions, line ranges, revisions, and cache usage                                                       |
+| `arbitra history --clear`     | `false`      | Delete recorded history rows without clearing cached assessments                                                                      |
+
+## Debugging & diagnostics
+
+- Use `-v` / `--verbose` on `arbitra check` to print every completed model batch, timing, and cache reuse on `stderr`.
+- Set `RUST_LOG=arbitra=debug` to inspect low-level config discovery, host validation, and provider invocations on `stderr`.

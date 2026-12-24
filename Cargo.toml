@@ -13,6 +13,7 @@ readme = "README.md"
 exclude = [
     ".agents/**",
     ".github/**",
+    "arbitra.toml",
     "examples/**",
     "llms.txt",
     "npm/**",

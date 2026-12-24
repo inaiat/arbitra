@@ -229,7 +229,7 @@ pre {
 .hero-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
-  gap: clamp(24px, 3.5vw, 44px);
+  column-gap: clamp(24px, 3.5vw, 44px);
   align-items: center;
 }
 
@@ -316,6 +316,7 @@ pre {
 }
 
 .hero-code-card {
+  grid-area: 1 / 2 / 3 / 3;
   min-width: 0;
   max-width: 100%;
   border-radius: 14px;
@@ -325,6 +326,55 @@ pre {
   overflow: hidden;
   color: #e2e8f0;
   color-scheme: dark;
+}
+
+.demo-trigger {
+  display: flex;
+  scroll-margin-top: calc(var(--nav-h) + 16px);
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 16px 18px;
+  border: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  background: linear-gradient(105deg, #32271b, #1b1c23 70%);
+  color: #cbd5e1;
+  text-align: left;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  outline-offset: -3px;
+}
+
+.demo-trigger strong {
+  display: block;
+  color: #f8fafc;
+  font-size: 17px;
+  line-height: 1.4;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.demo-play {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding-left: 3px;
+  border-radius: 50%;
+  background: #fbbf24;
+  color: #1a1102;
+  font-size: 18px;
+}
+
+.demo-trigger:hover .demo-play {
+  background: #fde68a;
+}
+
+.demo-trigger time {
+  margin-left: auto;
+  font-family: var(--font-mono);
 }
 
 .hero-code-head {
@@ -339,6 +389,7 @@ pre {
 }
 
 .hero-code-card .hero-tabs {
+  width: auto;
   background: rgba(12, 13, 16, 0.72);
   border-color: rgba(255, 255, 255, 0.12);
 }
@@ -361,12 +412,16 @@ pre {
 .hero-pre {
   margin: 0;
   padding: 14px 16px;
-  overflow-x: auto;
   font-size: 12.25px;
   line-height: 1.5;
-  white-space: pre;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(148, 163, 184, 0.28) transparent;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.hero-pre mark {
+  background: rgba(248, 113, 113, 0.2);
+  color: #fca5a5;
+  border-radius: 3px;
 }
 
 .hero-type-bar {
@@ -1348,7 +1403,7 @@ h6:hover .heading-anchor {
   text-decoration: none;
 }
 
-/* Search Modal */
+/* Dialogs */
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -1382,6 +1437,41 @@ h6:hover .heading-anchor {
   background: var(--bg-elev);
   box-shadow: var(--shadow);
   overflow: hidden;
+}
+
+body:has(#demo-dialog[open]) {
+  overflow: hidden;
+}
+
+#demo-dialog[open] {
+  align-items: center;
+  padding: 12px;
+}
+
+#demo-dialog .modal-card {
+  max-width: min(680px, 100dvh - 150px);
+  container-type: inline-size;
+}
+
+#demo-dialog form {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px 8px 16px;
+}
+
+#demo-dialog video {
+  display: block;
+  width: 100%;
+  /* Reserve space below the square recording for the native controls. */
+  height: calc(100cqw + 60px);
+  object-position: top;
+  background: #0c0d10;
+}
+
+#demo-dialog video::cue {
+  font-size: clamp(13px, 4cqw, 26px);
 }
 
 .modal-input-row {
@@ -1516,6 +1606,12 @@ h6:hover .heading-anchor {
   .hero-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+  .hero-code-card {
+    grid-area: auto;
+  }
+  .hero-proof {
+    margin-top: 24px;
+  }
 }
 
 @media (max-width: 1000px) {
@@ -1577,6 +1673,17 @@ h6:hover .heading-anchor {
 }
 
 @media (max-width: 600px) {
+  .demo-trigger {
+    gap: 10px;
+    padding: 14px 12px;
+  }
+  .hero-code-card .hero-tabs .seg-tab {
+    padding-inline: 6px;
+  }
+  .hero-pre {
+    padding-inline: 12px;
+    font-size: 12px;
+  }
   .hero-proof,
   .adoption-grid {
     grid-template-columns: 1fr;

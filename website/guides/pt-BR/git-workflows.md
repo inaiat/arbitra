@@ -38,44 +38,45 @@ O SARIF inclui `physicalLocation.region` para evidências verificadas e aponta o
 
 ### Exemplo de GitHub Actions
 
-Configure o [provedor](./providers.md) `typesafe` no repositório e disponibilize o segredo usado pelo exemplo.
+A [Arbitra Action](https://github.com/inaiat/arbitra-action) compara os arquivos do checkout com o commit base do PR. Para este exemplo, versione os traits em Markdown, configure o [provedor TypeSafe](./providers.md) e cadastre `TYPESAFE_API_KEY` nos segredos do GitHub Actions. Use credenciais apenas em mudanças confiáveis, pois o código do PR pode alterar as configurações e os comandos do provedor.
 
 ```yaml
-name: Revisão com Arbitra
+name: Arbitra
 
-on:
-  pull_request:
+on: pull_request
 
 permissions:
   contents: read
   security-events: write
 
 jobs:
-  arbitra:
+  review:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-
-      - name: Revisar arquivos do PR
+      - uses: inaiat/arbitra-action@v1
+        id: review
         env:
           TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
-        run: |
-          npx arbitra check --diff=origin/${{ github.base_ref }} \
-            --format sarif \
-            --fail-on violation > arbitra.sarif
-
-      - name: Enviar SARIF ao GitHub Code Scanning
-        if: always()
-        uses: github/codeql-action/upload-sarif@v3
         with:
-          sarif_file: arbitra.sarif
+          fail-on: violation
+          cache: false
+          format: sarif
+
+      - uses: github/codeql-action/upload-sarif@v4
+        if: ${{ !cancelled() && steps.review.outputs.report != '' && steps.review.outputs.exit-code != '2' }}
+        with:
+          sarif_file: ${{ steps.review.outputs.report }}
 ```
+
+A Action usa SQLite em memória por padrão. Em PRs confiáveis do mesmo repositório, ative `cache: true` para reutilizar `.arbitra/cache.sqlite` pelo GitHub Actions. Use o caminho padrão do banco e mantenha o mesmo caminho de checkout. O banco pode conter trechos de código, respostas do modelo e histórico de revisões. Mantenha-o fora do Git.
+
+Uma violação faz o check falhar e ainda gera o relatório SARIF. Use `fail-on: never` para apenas informar os achados. Erros e revisões com zero avaliações continuam falhando. Para uma revisão em texto, remova `format: sarif`, a etapa de envio e a permissão `security-events`.
 
 ## Cache SQLite e histórico
 

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { test } from "node:test";
 
@@ -14,9 +14,31 @@ import {
 import { SEARCH_INDEX } from "../src/generated/search-index.ts";
 import * as pt from "../src/generated/pt-BR/site-data.ts";
 import { SEARCH_INDEX as ptIndex } from "../src/generated/pt-BR/search-index.ts";
+import { renderHeroShowcase } from "../src/home-sections.ts";
 import { searchDocs } from "../src/search.ts";
 
 const testsDir = import.meta.dirname;
+
+void test("home demo loads on demand and defaults to the page language", () => {
+  for (const language of ["en", "pt-BR"]) {
+    const html = renderHeroShowcase("source", language === "pt-BR");
+    assert.match(html, /<button id="demo" [^>]*data-action="watch-demo"/u);
+    assert.match(html, /<video [^>]*preload="none"/u);
+    assert.doesNotMatch(html, /autoplay/u);
+    assert.deepEqual(
+      [...html.matchAll(/<track [^>]*srclang="([^"]+)"[^>]* default>/gu)].map((match) => match[1]),
+      [language],
+    );
+    const media = [...html.matchAll(/src="\.\/([^"]+)"/gu)];
+    assert.equal(media.length, 3);
+    for (const [, file] of media) {
+      assert.ok(
+        file !== undefined && existsSync(resolve(testsDir, "../public", file)),
+        `Missing ${file}`,
+      );
+    }
+  }
+});
 
 void test("generated docs cover every nav item and all internal links resolve", async () => {
   assert.equal(SITE_META.pageCount, 14);

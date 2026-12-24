@@ -22,7 +22,7 @@ const { DOC_LOADERS, DOC_TITLES, NAV_SECTIONS, SITE_META } = pt ? portuguese : e
 document.documentElement.lang = pt ? "pt-BR" : "en";
 
 type Route =
-  | { readonly view: "home" }
+  | { readonly view: "home"; readonly anchor?: "demo" }
   | { readonly view: "docs"; readonly slug: string; readonly anchor?: string };
 
 const ALL_ORDERED_SLUGS: readonly string[] = NAV_SECTIONS.flatMap((section) =>
@@ -53,7 +53,7 @@ let searchIndex: readonly SearchEntry[] | undefined = undefined;
 
 const state = {
   installTab: "npm" as "npm" | "npx" | "cargo",
-  heroTab: "trait" as HeroTab,
+  heroTab: "source" as HeroTab,
   providerTab: "Codex CLI" as ProviderTab,
   clientTab: "Codex" as ClientTab,
   aiTab: "derive" as AiTab,
@@ -90,7 +90,7 @@ const loadDocPage = async (slug: string): Promise<DocPage | undefined> => {
 
 const parseHashRoute = (): Route => {
   const raw = globalThis.location.hash.replace(/^#\/?/u, "");
-  if (raw.length === 0) return { view: "home" };
+  if (raw === "demo") return { view: "home", anchor: "demo" };
   if (raw.startsWith("docs/")) {
     const rest = raw.slice("docs/".length);
     const hashIdx = rest.indexOf("#");
@@ -211,14 +211,14 @@ const renderHome = (): string => {
                 <button type="button" class="code-btn" data-copy-raw="${escapeHtml(installCmd)}">${pt ? "Copiar" : "Copy"}</button>
               </div>
             </div>
-            <ul class="hero-proof" aria-label="${pt ? "Destaques" : "Key highlights"}">
-              <li><strong>${pt ? "Binário único em Rust" : "Single Rust binary"}</strong> ${pt ? "sem dependências de execução" : "0 runtime deps"}</li>
-              <li><strong>${pt ? "Sem chave de API" : "Zero API keys"}</strong> via Codex / Claude / AGY SSO</li>
-              <li><strong>${pt ? "Citações verificadas" : "Verified quotes"}</strong> ${pt ? "linhas e regiões SARIF" : "exact line &amp; SARIF regions"}</li>
-              <li><strong>${pt ? "Cache SQLite" : "SQLite cache"}</strong> ${pt ? "persistente" : "survives restarts"}</li>
-            </ul>
           </div>
           ${renderHeroShowcase(state.heroTab, pt)}
+          <ul class="hero-proof" aria-label="${pt ? "Destaques" : "Key highlights"}">
+            <li><strong>${pt ? "Binário único em Rust" : "Single Rust binary"}</strong> ${pt ? "sem dependências de execução" : "0 runtime deps"}</li>
+            <li><strong>${pt ? "Sem chave de API" : "Zero API keys"}</strong> via Codex / Claude / AGY SSO</li>
+            <li><strong>${pt ? "Citações verificadas" : "Verified quotes"}</strong> ${pt ? "linhas e regiões SARIF" : "exact line &amp; SARIF regions"}</li>
+            <li><strong>${pt ? "Cache SQLite" : "SQLite cache"}</strong> ${pt ? "persistente" : "survives restarts"}</li>
+          </ul>
         </div>
       </section>
 
@@ -453,11 +453,36 @@ document.addEventListener("click", (event: MouseEvent) => {
   const actionEl = target.closest<HTMLElement>("[data-action]");
   const action = actionEl?.dataset.action;
 
+  if (action === "watch-demo") {
+    const dialog = document.querySelector<HTMLDialogElement>("#demo-dialog");
+    const video = dialog?.querySelector("video");
+    if (!dialog || !video) return;
+    dialog.showModal();
+    // WebKit can leave both tracks disabled despite the default attribute.
+    const captions = video.querySelector<HTMLTrackElement>("track[default]");
+    if (captions?.readyState === HTMLTrackElement.NONE) captions.track.mode = "showing";
+    dialog.addEventListener(
+      "close",
+      () => {
+        video.load();
+        actionEl?.focus({ preventScroll: true });
+      },
+      { once: true },
+    );
+    void video.play().catch(() => {
+      if (dialog.open) video.focus();
+    });
+    return;
+  }
+  if (target instanceof HTMLDialogElement) {
+    target.close();
+    return;
+  }
   if (action === "open-search") {
     void openSearch();
     return;
   }
-  if (target === searchDialog || action === "close-search") {
+  if (action === "close-search") {
     searchDialog.close();
     return;
   }
@@ -586,7 +611,7 @@ document.addEventListener("input", (event: Event) => {
 });
 
 document.addEventListener("keydown", (event: KeyboardEvent) => {
-  if (event.isComposing) return;
+  if (event.isComposing || document.querySelector("#demo-dialog[open]")) return;
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
     event.preventDefault();
     if (searchDialog.open) searchDialog.close();
@@ -647,12 +672,10 @@ globalThis.addEventListener("hashchange", () => {
   state.sidebarOpen = false;
   if (searchDialog.open) searchDialog.close();
   render();
-  scrollToAnchor(route.view === "docs" ? route.anchor : undefined);
+  scrollToAnchor(route.anchor);
 });
 
 initTheme();
 const initialRoute = parseHashRoute();
 render();
-if (initialRoute.view === "docs") {
-  scrollToAnchor(initialRoute.anchor);
-}
+if (initialRoute.anchor !== undefined) scrollToAnchor(initialRoute.anchor);

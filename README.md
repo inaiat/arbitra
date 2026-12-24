@@ -8,6 +8,8 @@ You left the same design comment in three pull requests. Next session, a new tea
 
 `arbitra` is a fast, standalone Rust CLI and MCP server that turns recurring engineering feedback into version-controlled Markdown **traits** (`.agents/traits/<name>.md`) and reviews human and AI-generated code against them — locally, via MCP, or in CI — with Tree-sitter context, verified literal line quotes, persistent SQLite caching, and zero-API-key SSO backends (`codex`, `claude`, `agy`).
 
+[Watch the 36-second demo](https://inaiat.github.io/arbitra/#demo) to see how Arbitra catches a password leak in a login handler.
+
 ![Arbitra workflow: turn a Markdown trait into verified line-by-line review findings](website/public/arbitra-showcase.png)
 
 ## Where Arbitra fits
@@ -83,6 +85,10 @@ arbitra check --staged --fail-on any
 The selection is incremental by file. Arbitra reviews the entire selected snapshot and reuses matching cached ranges. Positional paths and globs narrow the selection. An empty selection returns `no-files` and exit code 2.
 
 MCP clients can call `check_traits` with `{"diffBase":"HEAD","include":["src/**/*.ts"]}` or `{"staged":true}`. Use one Git mode at a time. Pass `projectRoot` when the server is running outside your project.
+
+### Review pull requests on GitHub
+
+Use [`inaiat/arbitra-action@v1`](https://github.com/inaiat/arbitra-action) to compare a PR with its base commit. Commit your Markdown traits and provider configuration. The action keeps SQLite in memory by default. Enable `cache: true` to reuse assessments across runs of the same trusted PR without committing the database. See the [workflow and SARIF example](https://inaiat.github.io/arbitra/#/docs/git-workflows).
 
 ### Understand check results
 

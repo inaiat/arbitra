@@ -51,42 +51,45 @@ In SARIF output:
 
 ### GitHub Actions workflow example
 
-```yaml
-name: Arbitra Standards Check
+[Arbitra Action](https://github.com/inaiat/arbitra-action) compares the checkout to the PR base commit. Commit your Markdown traits and configure the [TypeSafe provider](./providers.md) for this example. Add `TYPESAFE_API_KEY` as an Actions secret. Only run with credentials on trusted changes, since the checkout controls provider settings and commands.
 
-on:
-  pull_request:
+```yaml
+name: Arbitra
+
+on: pull_request
 
 permissions:
   contents: read
   security-events: write
 
 jobs:
-  arbitra:
+  review:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-
-      - name: Run Arbitra on PR changes
+      - uses: inaiat/arbitra-action@v1
+        id: review
         env:
           TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
-        run: |
-          npx arbitra check --diff=origin/${{ github.base_ref }} \
-            --format sarif \
-            --fail-on violation > arbitra.sarif
-
-      - name: Upload SARIF to GitHub Code Scanning
-        if: always()
-        uses: github/codeql-action/upload-sarif@v3
         with:
-          sarif_file: arbitra.sarif
+          fail-on: violation
+          cache: false
+          format: sarif
+
+      - uses: github/codeql-action/upload-sarif@v4
+        if: ${{ !cancelled() && steps.review.outputs.report != '' && steps.review.outputs.exit-code != '2' }}
+        with:
+          sarif_file: ${{ steps.review.outputs.report }}
 ```
+
+The action uses in-memory SQLite by default. Set `cache: true` on trusted, same-repository PRs to reuse `.arbitra/cache.sqlite` via GitHub Actions. Use the default cache path and a consistent checkout location. The database can include code excerpts, model responses and review history. Keep it out of Git.
+
+A violation fails the check and still produces SARIF. Use `fail-on: never` for advisory findings. Errors and zero assessments still fail. For a plain text review, omit `format: sarif`, the upload step and the `security-events` permission.
 
 ## Persistent SQLite cache & local history
 

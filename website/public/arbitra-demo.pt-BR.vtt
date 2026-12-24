@@ -1,0 +1,39 @@
+WEBVTT
+
+00:00:02.250 --> 00:00:04.540
+Esses três pontos acabaram de registrar
+uma senha no log.
+
+00:00:05.010 --> 00:00:06.951
+Só queríamos o ID da requisição.
+
+00:00:07.221 --> 00:00:09.600
+O operador spread copiou
+todo o formulário de login.
+
+00:00:10.010 --> 00:00:12.962
+Quantas vezes você já escreveu
+“Não registre credenciais nos logs”?
+
+00:00:13.362 --> 00:00:17.338
+Com o Arbitra, salve esse comentário
+como uma regra em Markdown no repositório.
+
+00:00:17.708 --> 00:00:20.816
+No próximo PR, peça ao Arbitra
+para revisar as alterações.
+
+00:00:21.186 --> 00:00:24.621
+Ele aponta a linha 9, mostra o trecho
+e sugere uma correção.
+
+00:00:25.131 --> 00:00:26.374
+Remova o spread.
+
+00:00:26.864 --> 00:00:29.963
+O mesmo ID de requisição.
+E a senha ficou fora do log.
+
+00:00:30.423 --> 00:00:34.312
+O Arbitra tem código aberto.
+Experimente no seu próximo PR.

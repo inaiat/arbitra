@@ -111,72 +111,63 @@ const HERO_SNIPPETS: Readonly<
     {
       readonly fileLabel: string;
       readonly badge: string;
-      readonly summary: string;
+      readonly badgePt: string;
       readonly tone: "typed" | "untyped";
       readonly raw: string;
       readonly render: () => string;
     }
   >
 > = {
+  source: {
+    fileLabel: "src/routes/login.ts:9",
+    badge: "Login handler",
+    badgePt: "Rota de login",
+    tone: "untyped",
+    raw: `type LoginBody = { email: string, password: string }
+type Logger = { warn(fields: object): void }
+
+export function onLoginFailure(
+  log: Logger,
+  requestId: string,
+  body: LoginBody,
+) {
+  log.warn({ requestId, ...body })
+}`,
+    render: () => highlightTs(HERO_SNIPPETS.source.raw).replace("...body", "<mark>...body</mark>"),
+  },
   trait: {
-    fileLabel: ".agents/traits/use-injected-clock.md",
+    fileLabel: ".agents/traits/structured-logs-without-pii.md",
     badge: "Versioned trait",
-    summary: "Scoped to src/routes/**/*.ts · SHA-256 cached · Reviewed in Git PRs",
+    badgePt: "Trait versionado",
     tone: "typed",
     raw: `---
-name: use-injected-clock
-subject: Reading the current wall-clock time in route handlers.
+name: structured-logs-without-pii
+subject: Application logs and error telemetry.
 requirement: >-
-  Read the current time through the injected clock service rather
-  than calling Date.now(), new Date() with no args, or Temporal.Now.
-applicability: HTTP routes and application services.
-purpose: Keep time-sensitive handlers deterministic in tests.
+  Do not log raw secrets, authorization headers, API keys, passwords, or
+  sensitive personal identifiers. Log safe correlation IDs and
+  redacted metadata instead.
+purpose: Trace failures without exposing credentials.
 paths:
-  - src/routes/**/*.ts
----
-Pass \`clock.now()\` via handler dependencies
-so tests can assert exact timestamps.`,
+  - src/**
+---`,
     render: () => highlightToml(HERO_SNIPPETS.trait.raw),
   },
-  source: {
-    fileLabel: "src/routes/readiness.route.ts",
-    badge: "Two offending branches",
-    summary: "Tree-sitter preserves the handler · source.bindings carries line-2 imports",
-    tone: "untyped",
-    raw: `import { Temporal } from "@js-temporal/polyfill";
-
-export async function readinessRoute(deps: ReadinessDeps) {
-  const ready = await deps.probe();
-  if (ready) {
-    return {
-      status: "ok",
-      timestamp: Temporal.Now.instant().toString(), // line 25
-    };
-  }
-  return {
-    status: "degraded",
-    timestamp: Temporal.Now.instant().toString(), // line 34
-  };
-}`,
-    render: () => highlightTs(HERO_SNIPPETS.source.raw),
-  },
   output: {
-    fileLabel: "arbitra check --diff --format human",
-    badge: "Verified evidence",
-    summary: "status: findings · 2/2 lines verified · exit code 1 · SARIF regions populated",
+    fileLabel: "arbitra check --diff",
+    badge: "Verified quote",
+    badgePt: "Citação verificada",
     tone: "typed",
-    raw: `Checked 1 of 1 file(s) with 1 of 1 trait(s), 1 assessment(s).
-0 cached, 1 model call(s), 812 ms.
-src/routes/readiness.route.ts:25  [VIOLATION 96%]  use-injected-clock
-  Reads Temporal.Now directly in the healthy branch.
-  > timestamp: Temporal.Now.instant().toString(),
-  Suggested change — Use deps.clock.now().toISOString().
-src/routes/readiness.route.ts:34  [VIOLATION 95%]  use-injected-clock
-  Reads Temporal.Now directly in the degraded branch.
-  > timestamp: Temporal.Now.instant().toString(),
-  Suggested change — Use deps.clock.now().toISOString().
+    raw: `src/routes/login.ts:9  [VIOLATION 100%]  structured-logs-without-pii
+  Spreading the login body into the warning logs
+  the raw password and email address.
+  > log.warn({ requestId, ...body })
 
-2 finding(s) across 1 file(s).`,
+  Suggested change — Replace the call with
+  log.warn({ requestId }) to preserve failure
+  correlation without exposing credentials.
+
+1 finding(s) across 1 file(s).`,
     render: () =>
       escapeHtml(HERO_SNIPPETS.output.raw)
         .replaceAll(/(\[VIOLATION \d+%\])/g, '<span class="tok-num">$1</span>')
@@ -188,15 +179,36 @@ src/routes/readiness.route.ts:34  [VIOLATION 95%]  use-injected-clock
 export const renderHeroShowcase = (activeTab: HeroTab, pt: boolean): string => {
   const current = HERO_SNIPPETS[activeTab];
   const encoded = encodeBase64Utf8(current.raw);
+  const demoTitle = pt ? "Como a senha foi parar no log?" : "Spot the password leak";
   return `
     <div class="hero-code-card">
+      <button id="demo" class="demo-trigger" type="button" data-action="watch-demo" aria-haspopup="dialog" aria-controls="demo-dialog">
+        <span class="demo-play" aria-hidden="true">▶︎</span>
+        <span>
+          <strong>${demoTitle}</strong>
+          ${pt ? "Assistir à demonstração" : "Watch the demo"}
+        </span>
+        <time datetime="PT36S">0:36</time>
+      </button>
+      <dialog id="demo-dialog" class="modal-backdrop" aria-labelledby="demo-title">
+        <div class="modal-card">
+          <form method="dialog">
+            <strong id="demo-title">${demoTitle}</strong>
+            <button class="icon-btn" aria-label="${pt ? "Fechar vídeo" : "Close video"}">×</button>
+          </form>
+          <video controls playsinline preload="none" src="./arbitra-demo.mp4" aria-labelledby="demo-title">
+            <track kind="captions" src="./arbitra-demo.en.vtt" srclang="en" label="English" ${pt ? "" : "default"}>
+            <track kind="subtitles" src="./arbitra-demo.pt-BR.vtt" srclang="pt-BR" label="Português (Brasil)" ${pt ? "default" : ""}>
+          </video>
+        </div>
+      </dialog>
       <div class="hero-code-head">
         <div class="seg-tabs hero-tabs" role="group" aria-label="${pt ? "Ver fluxo do Arbitra" : "Inspect Arbitra workflow"}">
           ${(
             [
-              ["trait", "1. Trait"],
-              ["source", pt ? "2. Código" : "2. Source"],
-              ["output", pt ? "3. Resultado" : "3. Verified Output"],
+              ["source", pt ? "1. Código" : "1. Source"],
+              ["trait", "2. Trait"],
+              ["output", pt ? "3. Resultado" : "3. Output"],
             ] as const
           )
             .map(
@@ -215,8 +227,8 @@ export const renderHeroShowcase = (activeTab: HeroTab, pt: boolean): string => {
       </div>
       <pre class="hero-pre"><code>${current.render()}</code></pre>
       <div class="hero-type-bar ${current.tone}">
-        <span class="hero-type-badge">${pt ? { trait: "Trait versionado", source: "Dois casos", output: "Evidência verificada" }[activeTab] : escapeHtml(current.badge)}</span>
-        <code>${pt ? { trait: "Revisão no Git · cache SHA-256", source: "O Tree-sitter preserva a função e identifica imports", output: "2 linhas verificadas · código de saída 1" }[activeTab] : escapeHtml(current.summary)}</code>
+        <span class="hero-type-badge">${pt ? current.badgePt : current.badge}</span>
+        <code>${escapeHtml(current.fileLabel)}</code>
       </div>
     </div>
   `;
@@ -335,15 +347,18 @@ arbitra check --staged --fail-on any`,
   },
   "GitHub CI": {
     lang: "yaml",
-    code: `- name: Review PR changes with Arbitra
-  run: |
-    npx arbitra check --diff=origin/\${{ github.base_ref }} \\
-      --format sarif --fail-on violation > arbitra.sarif
-
-- uses: github/codeql-action/upload-sarif@v3
-  if: always()
+    code: `# In a trusted pull_request job using the TypeSafe provider
+- uses: actions/checkout@v6
   with:
-    sarif_file: arbitra.sarif`,
+    fetch-depth: 0
+    persist-credentials: false
+
+- uses: inaiat/arbitra-action@v1
+  env:
+    TYPESAFE_API_KEY: \${{ secrets.TYPESAFE_API_KEY }}
+  with:
+    fail-on: violation
+    cache: false`,
     link: "#/docs/git-workflows",
     linkLabel: "Full GitHub Code Scanning guide",
   },

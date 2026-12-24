@@ -22,7 +22,7 @@ jobs:
 
       - uses: inaiat/arbitra-action@v1
         with:
-          version: "0.1.8"
+          version: "0.1.9"
           provider: ollama
           model: qwen3:4b-instruct
           cache: true

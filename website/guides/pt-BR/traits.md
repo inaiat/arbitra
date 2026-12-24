@@ -36,7 +36,8 @@ Um erro compartilhado entre vários módulos pode justificar um arquivo próprio
 | `tier`          | Não         | `default` ou `fast` para [triagem opcional](./providers.md).                   |
 | Corpo Markdown  | Não         | Exemplos e contexto adicional.                                                 |
 
-O [derive_trait](./mcp-setup.md) pode separar regras compostas e analisar conflitos com o catálogo antes de propor a gravação.
+> [!TIP]
+> Mantenha cada trait atômico. O [derive_trait](./mcp-setup.md) pode separar regras compostas e analisar conflitos com o catálogo antes de propor a gravação. Quer exemplos prontos? Explore 10 regras copiáveis na [Galeria de traits prontos](./starter-traits.md).
 
 ## Diretórios e precedência
 

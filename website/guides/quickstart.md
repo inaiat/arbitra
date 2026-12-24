@@ -1,21 +1,21 @@
 # Quickstart
 
-Turn a code-review convention into a version-controlled check in under two minutes. Arbitra ships as a single native Rust binary with built-in support for local SSO coding CLIs (`codex`, `claude`, `agy`) and HTTP decision models.
+Turn a code-review convention into a version-controlled check in under two minutes. Arbitra ships as a single native Rust binary with built-in support for local SSO coding CLIs (`codex`, `claude`, `agy`), local Ollama, and HTTP decision models.
 
 New to traits? [See how a review comment becomes a check](./why-arbitra.md).
 
 ## 1. Install Arbitra
 
-Choose npm or `cargo-binstall` (downloads the prebuilt native binary for your platform), or compile from source with Rust 1.90+:
+Choose npm or `cargo-binstall` (downloads the prebuilt native binary for your platform in seconds), or compile from source with Rust 1.90+:
 
 ```sh
-# Via npm
+# Via npm (prebuilt native binary)
 npm install -g arbitra
 
 # Via cargo-binstall (prebuilt GitHub Release binary)
 cargo binstall arbitra
 
-# Or from source with Cargo
+# Or compile from source with Cargo
 cargo install --locked arbitra
 
 # Optional: install the bundled agent skills globally via skills.sh
@@ -52,7 +52,7 @@ With no `arbitra.toml`, Arbitra defaults to the local `codex` CLI (`codex login`
 
 ## 3. Save your first trait
 
-Create `.agents/traits/use-injected-clock.md` (or copy ready-made examples for TypeScript, Rust, Go, Python, and security checks from the [Starter Traits Gallery](../../examples/README.md)):
+Create `.agents/traits/use-injected-clock.md` — or copy any of the 10 ready-to-use security, architecture, and language rules from the [Starter Traits Gallery](./starter-traits.md):
 
 ```md
 ---
@@ -90,6 +90,9 @@ arbitra check --diff
 
 # Review staged Git blobs (ideal for pre-commit hooks)
 arbitra check --staged --fail-on any
+
+# Render an offline interactive HTML report from SQLite cache (0 model calls)
+arbitra report --format html -o reports/arbitra.html
 ```
 
 Example terminal output when Arbitra verifies two offending branches in one file:
@@ -123,9 +126,10 @@ Arbitra never treats an empty check as a passing review. Every JSON, MCP, and SA
 
 ## Choose your next step
 
-| Goal                                                             | Guide                                  |
-| ---------------------------------------------------------------- | -------------------------------------- |
-| Author precise traits, layers, and file exceptions               | [Writing Traits](./traits.md)          |
-| Connect `arbitra mcp` to Codex, Claude Code, or Antigravity      | [MCP Server & Agents](./mcp-setup.md)  |
-| Configure `--diff`, `--staged`, and SARIF in GitHub Actions      | [Git Diffs & CI](./git-workflows.md)   |
-| Choose between CLI SSO providers, TypeSafe Jev, or HTTP gateways | [Providers & Security](./providers.md) |
+| Goal                                                            | Guide                                         |
+| --------------------------------------------------------------- | --------------------------------------------- |
+| Copy production-ready rules for security, TS, Rust, Go & Python | [Starter Traits Gallery](./starter-traits.md) |
+| Author custom traits, shared layers, and file exceptions        | [Writing Traits](./traits.md)                 |
+| Connect `arbitra mcp` to Codex, Claude Code, Cursor, or AGY     | [MCP Server & Agents](./mcp-setup.md)         |
+| Run free zero-API-key PR reviews in GitHub Actions with Ollama  | [Git Diffs & CI](./git-workflows.md)          |
+| Choose between CLI SSO providers, Ollama, Jev, or HTTP gateways | [Providers & Security](./providers.md)        |

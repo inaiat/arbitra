@@ -8,6 +8,7 @@ import {
   renderBenchmarkShowcase,
   renderBottomCta,
   renderDemo,
+  renderFooter,
   renderHeroShowcase,
   renderWorkbenchShowcase,
   type AiTab,
@@ -26,12 +27,15 @@ type Route =
   | { readonly view: "home"; readonly anchor?: "demo" }
   | { readonly view: "docs"; readonly slug: string; readonly anchor?: string };
 
+type InstallTab = "npm" | "binstall" | "npx" | "cargo";
+
 const ALL_ORDERED_SLUGS: readonly string[] = NAV_SECTIONS.flatMap((section) =>
   section.items.map((item) => item.slug),
 );
 
-const INSTALL_COMMANDS: Readonly<Record<"npm" | "npx" | "cargo", string>> = {
+const INSTALL_COMMANDS: Readonly<Record<InstallTab, string>> = {
   npm: "npm install -g arbitra",
+  binstall: "cargo binstall arbitra",
   npx: "npx arbitra init",
   cargo: "cargo install --locked arbitra",
 };
@@ -51,9 +55,10 @@ if (pt) {
   searchDialog.querySelector("button")?.setAttribute("aria-label", "Fechar busca");
 }
 let searchIndex: readonly SearchEntry[] | undefined = undefined;
+let tocObserver: IntersectionObserver | undefined = undefined;
 
 const state = {
-  installTab: "npm" as "npm" | "npx" | "cargo",
+  installTab: "npm" as InstallTab,
   heroTab: "source" as HeroTab,
   providerTab: "Codex CLI" as ProviderTab,
   clientTab: "Codex" as ClientTab,
@@ -72,9 +77,28 @@ const escapeHtml = (value: string): string =>
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
 
+const escapeRegExp = (value: string): string =>
+  value.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
+
+const highlightQuery = (text: string, query: string): string => {
+  const escaped = escapeHtml(text);
+  const terms = query
+    .trim()
+    .split(/\s+/u)
+    .filter((term) => term.length >= 2);
+  if (terms.length === 0) return escaped;
+  const pattern = new RegExp(`(${terms.map((term) => escapeRegExp(term)).join("|")})`, "giu");
+  return escaped.replaceAll(pattern, "<mark>$1</mark>");
+};
+
 const decodeBase64Utf8 = (encoded: string): string => {
   const bytes = Uint8Array.from(atob(encoded), (char) => char.codePointAt(0) ?? 0);
   return new TextDecoder().decode(bytes);
+};
+
+const announceCopy = (message: string): void => {
+  const live = document.querySelector("#copy-status");
+  if (live) live.textContent = message;
 };
 
 const pageCache = new Map<string, DocPage>();
@@ -146,6 +170,9 @@ const renderDocLinks = (slug: string): string =>
 const renderTopbar = (route: Route): string => {
   const isDocs = route.view === "docs";
   const slug = isDocs ? route.slug : "";
+  let langTargetHash = "#/";
+  if (isDocs) langTargetHash = `#/docs/${escapeHtml(slug)}`;
+  else if (route.anchor === "demo") langTargetHash = "#demo";
   return `
     <header class="topbar">
       <div class="topbar-left">
@@ -156,7 +183,7 @@ const renderTopbar = (route: Route): string => {
           <span class="version-pill">v${escapeHtml(SITE_META.version)}</span>
         </a>
         <nav id="site-menu" class="nav-links ${state.sidebarOpen ? "open" : ""}" aria-label="${pt ? "Navegação principal" : "Main navigation"}">
-          <a class="nav-link ${isDocs && ["why-arbitra", "quickstart", "traits", "git-workflows", "overview"].includes(slug) ? "active" : ""}" href="#/docs/why-arbitra">Docs</a>
+          <a class="nav-link ${isDocs && ["why-arbitra", "quickstart", "traits", "starter-traits", "git-workflows", "overview"].includes(slug) ? "active" : ""}" href="#/docs/why-arbitra">Docs</a>
           <a class="nav-link ${isDocs && ["configuration", "providers"].includes(slug) ? "active" : ""}" href="#/docs/configuration">Config</a>
           <a class="nav-link ${isDocs && slug === "detection" ? "active" : ""}" href="#/docs/detection">${pt ? "Detecção" : "Detection"}</a>
           <a class="nav-link ${isDocs && slug === "cli" ? "active" : ""}" href="#/docs/cli">CLI</a>
@@ -166,7 +193,7 @@ const renderTopbar = (route: Route): string => {
         </nav>
       </div>
       <div class="topbar-right">
-        <a class="language-link" href="${pt ? "./" : "?lang=pt-BR"}${isDocs ? `#/docs/${escapeHtml(slug)}` : "#/"}" hreflang="${pt ? "en" : "pt-BR"}" lang="${pt ? "en" : "pt-BR"}" aria-label="${pt ? "English" : "Português do Brasil"}">${pt ? "EN" : "PT-BR"}</a>
+        <a class="language-link" href="${pt ? "./" : "?lang=pt-BR"}${langTargetHash}" hreflang="${pt ? "en" : "pt-BR"}" lang="${pt ? "en" : "pt-BR"}" aria-label="${pt ? "English" : "Português do Brasil"}">${pt ? "EN" : "PT-BR"}</a>
         <button class="search-trigger" type="button" data-action="open-search">
           <span>${pt ? "Buscar" : "Search"}<span class="search-detail">${pt ? " guias, CLI e configuração…" : " docs, CLI &amp; config…"}</span></span>
           <span class="kbd">⌘K</span>
@@ -183,7 +210,7 @@ const renderTopbar = (route: Route): string => {
 
 const renderInstallBox = (): string => {
   const installCmd = INSTALL_COMMANDS[state.installTab];
-  const installTabs = ["npm", "npx", "cargo"] as const;
+  const installTabs: readonly InstallTab[] = ["npm", "binstall", "npx", "cargo"];
   return `
     <div class="install-box" role="group" aria-label="${pt ? "Instalar Arbitra" : "Install Arbitra"}">
       <div class="install-tabs">
@@ -201,7 +228,7 @@ const renderInstallBox = (): string => {
 };
 
 const renderHome = (): string => `
-    <main class="home">
+    <main id="main-content" class="home">
       <section class="hero" aria-labelledby="home-title">
         <div class="hero-grid">
           <div class="hero-intro">
@@ -227,9 +254,9 @@ const renderHome = (): string => `
             </div>
             <ul class="hero-proof" aria-label="${pt ? "Destaques" : "Key highlights"}">
               <li><strong>${pt ? "Binário único em Rust" : "Single Rust binary"}</strong> ${pt ? "sem dependências de execução" : "0 runtime deps"}</li>
-              <li><strong>${pt ? "Sem chave de API" : "Zero API keys"}</strong> via Codex / Claude / AGY SSO</li>
-              <li><strong>${pt ? "Citações verificadas" : "Verified quotes"}</strong> ${pt ? "linhas e regiões SARIF" : "exact line &amp; SARIF regions"}</li>
-              <li><strong>${pt ? "Cache SQLite" : "SQLite cache"}</strong> ${pt ? "persistente" : "survives restarts"}</li>
+              <li><strong>${pt ? "Sem chave de API" : "Zero API keys"}</strong> ${pt ? "SSO local ou Ollama no CI" : "local SSO or Ollama CI"}</li>
+              <li><strong>${pt ? "Citações verificadas" : "Verified quotes"}</strong> ${pt ? "linhas exatas, SARIF e HTML" : "exact lines, SARIF &amp; HTML"}</li>
+              <li><strong>${pt ? "Cache SQLite" : "SQLite cache"}</strong> ${pt ? "persistente · 0 telemetria" : "persistent · zero telemetry"}</li>
             </ul>
           </div>
         </div>
@@ -239,30 +266,31 @@ const renderHome = (): string => `
         <div>
           <h2 id="example-heading">${pt ? "Como a senha foi parar no log?" : "How did a password end up in the logs?"}</h2>
           <p class="section-sub">${pt ? "O log só precisa do <code>requestId</code>. Os três pontos em <code>...body</code> copiam também o e-mail e a senha. Veja a regra em Markdown e a correção sugerida pelo Arbitra." : "The log only needs the <code>requestId</code>. The three dots in <code>...body</code> copy the email and password too. Explore the Markdown rule and the fix Arbitra suggests."}</p>
+          <p class="demo-gallery-link"><a class="home-text-link" href="#/docs/starter-traits">${pt ? "Explorar os 10 traits prontos para copiar →" : "Browse all 10 ready-to-copy starter traits →"}</a></p>
         </div>
         ${renderHeroShowcase(state.heroTab, pt)}
       </section>
 
-      <section class="adoption-section" aria-labelledby="fit-heading">
+      <section class="fit-section" aria-labelledby="fit-heading">
         <header class="section-head">
           <div>
             <h2 id="fit-heading">${pt ? "Onde o Arbitra se encaixa" : "Where Arbitra fits"}</h2>
             <p class="section-sub">${pt ? "Skills orientam a implementação. O Arbitra revisa o resultado." : "Skills guide implementation. Arbitra reviews the result."}</p>
           </div>
-          <a class="home-text-link" href="#/docs/why-arbitra">${pt ? "Veja um exemplo de revisão →" : "See a review example →"}</a>
+          <a class="home-text-link" href="#/docs/why-arbitra">${pt ? "Veja um exemplo e FAQ →" : "See a walkthrough &amp; FAQ →"}</a>
         </header>
-        <div class="adoption-grid">
-          <article>
+        <div class="fit-grid">
+          <article class="fit-card">
             <code>Linters</code>
             <h3>${pt ? "Verifique padrões exatos" : "Check exact patterns"}</h3>
-            <p>${pt ? "Bloqueie imports de pacotes específicos em módulos de domínio." : "Block imports from specific packages in domain modules."}</p>
+            <p>${pt ? "Bloqueie imports de pacotes específicos em módulos de domínio com 100% de determinismo." : "Block imports from specific packages in domain modules with 100% determinism."}</p>
           </article>
-          <article>
+          <article class="fit-card">
             <code>Skills &amp; AGENTS.md</code>
             <h3>${pt ? "Oriente o agente" : "Guide the agent"}</h3>
-            <p>${pt ? "Mostre como criar um adaptador, registrá-lo e executar os testes." : "Show how to build an adapter, register it and run the tests."}</p>
+            <p>${pt ? "Mostre como criar um adaptador, registrá-lo e executar os testes do projeto." : "Show how to build an adapter, register it and run the project tests."}</p>
           </article>
-          <article>
+          <article class="fit-card fit-card-accent">
             <code>Arbitra</code>
             <h3>${pt ? "Revise decisões de arquitetura" : "Review design decisions"}</h3>
             <p>${pt ? "A interface pública do domínio expõe detalhes do framework usado no adaptador?" : "Does a public domain interface expose details of the framework behind the adapter?"}</p>
@@ -273,6 +301,7 @@ const renderHome = (): string => `
       <section class="adoption-section" aria-labelledby="adoption-heading">
         <header class="section-head">
           <h2 id="adoption-heading">${pt ? "Adote uma regra por vez" : "Adopt one standard at a time"}</h2>
+          <a class="home-text-link" href="#/docs/starter-traits">${pt ? "Galeria de traits prontos →" : "Starter Traits Gallery →"}</a>
         </header>
         <div class="adoption-grid">
           <article>
@@ -290,7 +319,7 @@ const renderHome = (): string => `
           <article>
             <code>03 · CI</code>
             <h3>${pt ? "Compartilhe a regra" : "Share the rule"}</h3>
-            <p>${pt ? "Inclua o trait no Git, revise os PRs no CI e publique o relatório SARIF no GitHub Code Scanning." : "Commit the trait, review pull requests in CI and publish SARIF results to GitHub Code Scanning."}</p>
+            <p>${pt ? "Versione o trait, rode no GitHub Actions com Ollama ou seu provedor e publique SARIF ou relatório HTML." : "Commit the trait, run in GitHub Actions with local Ollama or your provider, and publish SARIF or HTML reports."}</p>
             <a href="#/docs/git-workflows">${pt ? "Configure o Git e o CI →" : "Configure Git and CI →"}</a>
           </article>
         </div>
@@ -303,6 +332,8 @@ const renderHome = (): string => `
       ${renderBenchmarkShowcase(state.benchTab, pt)}
 
       ${renderBottomCta(SITE_META.repoUrl, pt)}
+
+      ${renderFooter(SITE_META.repoUrl, SITE_META.version, pt)}
     </main>
   `;
 
@@ -316,7 +347,7 @@ const renderDocs = (page: DocPage): string => {
   const sectionLinks = page.toc
     .map(
       (item) =>
-        `<a class="toc-link depth-${item.level}" href="#/docs/${escapeHtml(page.slug)}#${escapeHtml(item.id)}">${escapeHtml(item.text)}</a>`,
+        `<a class="toc-link depth-${item.level}" data-toc-id="${escapeHtml(item.id)}" href="#/docs/${escapeHtml(page.slug)}#${escapeHtml(item.id)}">${escapeHtml(item.text)}</a>`,
     )
     .join("");
 
@@ -325,10 +356,13 @@ const renderDocs = (page: DocPage): string => {
       <nav id="docs-sidebar" class="sidebar" aria-label="${pt ? "Documentação" : "Documentation"}">
         ${renderDocLinks(page.slug)}
       </nav>
-      <main class="doc-main">
+      <main id="main-content" class="doc-main">
         <div class="doc-meta">
           <span>${escapeHtml(page.group)} / ${escapeHtml(page.title)}</span>
-          <a href="${escapeHtml(SITE_META.repoUrl)}/blob/main/${escapeHtml(page.source)}" target="_blank" rel="noopener noreferrer">${pt ? "Fonte: " : "Source: "}${escapeHtml(page.source)}</a>
+          <div class="doc-meta-actions">
+            <button type="button" class="meta-btn" data-action="copy-markdown">${pt ? "Copiar Markdown" : "Copy Markdown"}</button>
+            <a href="${escapeHtml(SITE_META.repoUrl)}/blob/main/${escapeHtml(page.source)}" target="_blank" rel="noopener noreferrer">${pt ? "Fonte" : "Source"}: ${escapeHtml(page.source)}</a>
+          </div>
         </div>
         ${sectionLinks ? `<details class="compact-toc"><summary>${pt ? "Nesta página" : "On this page"}</summary><nav aria-label="${pt ? "Seções" : "Sections"}">${sectionLinks}</nav></details>` : ""}
         <article class="doc-prose" lang="${page.source.includes("/pt-BR/") ? "pt-BR" : "en"}">${page.html}</article>
@@ -344,6 +378,7 @@ const renderDocs = (page: DocPage): string => {
               : "<div></div>"
           }
         </nav>
+        ${renderFooter(SITE_META.repoUrl, SITE_META.version, pt)}
       </main>
       <aside class="toc" aria-label="${pt ? "Nesta página" : "On this page"}">
         <div class="toc-title">${pt ? "Nesta página" : "On This Page"}</div>
@@ -380,10 +415,10 @@ const renderSearchResults = (): string => {
             >
               <div class="search-item-head">
                 <span class="search-badge ${entry.kind}">${pt ? ptSearchLabels[entry.kind] : entry.kind}</span>
-                <strong>${escapeHtml(entry.title)}</strong>
+                <strong>${highlightQuery(entry.title, state.searchQuery)}</strong>
               </div>
               <div class="search-item-sub">${escapeHtml(entry.subtitle)}</div>
-              <div class="search-item-excerpt">${escapeHtml(entry.excerpt)}</div>
+              <div class="search-item-excerpt">${highlightQuery(entry.excerpt, state.searchQuery)}</div>
             </a>
           `,
         )
@@ -404,6 +439,53 @@ const scrollToAnchor = (anchor: string | undefined): void => {
   });
 };
 
+const setupTocScrollspy = (): void => {
+  tocObserver?.disconnect();
+  tocObserver = undefined;
+
+  const tocLinks = [...document.querySelectorAll<HTMLAnchorElement>(".toc [data-toc-id]")];
+  if (tocLinks.length === 0 || typeof IntersectionObserver === "undefined") return;
+
+  const linkById = new Map<string, HTMLAnchorElement>();
+  for (const link of tocLinks) {
+    const id = link.dataset.tocId;
+    if (id !== undefined) linkById.set(id, link);
+  }
+
+  const headings = [
+    ...document.querySelectorAll<HTMLElement>(".doc-prose h2[id], .doc-prose h3[id]"),
+  ];
+  if (headings.length === 0) return;
+
+  const setActive = (id: string): void => {
+    for (const link of tocLinks) {
+      link.classList.toggle("active", link.dataset.tocId === id);
+    }
+  };
+
+  setActive(headings[0]?.id ?? "");
+
+  const visible = new Set<string>();
+  tocObserver = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        const id = entry.target.id;
+        if (entry.isIntersecting) visible.add(id);
+        else visible.delete(id);
+      }
+      if (visible.size > 0) {
+        const firstVisible = headings.find((heading) => visible.has(heading.id));
+        if (firstVisible && linkById.has(firstVisible.id)) setActive(firstVisible.id);
+      }
+    },
+    { rootMargin: "-76px 0px -65% 0px", threshold: 0 },
+  );
+
+  for (const heading of headings) {
+    tocObserver.observe(heading);
+  }
+};
+
 const render = (): void => {
   const root = document.querySelector("#app");
   if (root === null) return;
@@ -417,7 +499,7 @@ const render = (): void => {
     document.title = `${DOC_TITLES[route.slug] ?? "Docs"} · Arbitra`;
     const page = pageCache.get(route.slug);
     if (page === undefined) {
-      mainContent = `<main class="doc-main"><p style="color:var(--text-muted)">${pt ? "Carregando documentação…" : "Loading documentation…"}</p></main>`;
+      mainContent = `<main id="main-content" class="doc-main"><p style="color:var(--text-muted)">${pt ? "Carregando documentação…" : "Loading documentation…"}</p></main>`;
       void loadDocPage(route.slug).then(() => {
         const current = parseHashRoute();
         if (current.view === "docs" && current.slug === route.slug) {
@@ -430,7 +512,12 @@ const render = (): void => {
     }
   }
 
-  root.innerHTML = `${renderTopbar(route)}${mainContent}`;
+  root.innerHTML = `<a class="skip-link" href="#main-content">${pt ? "Pular para o conteúdo" : "Skip to content"}</a>${renderTopbar(route)}${mainContent}<span id="copy-status" class="sr-only" aria-live="polite"></span>`;
+  if (route.view === "docs") setupTocScrollspy();
+  else {
+    tocObserver?.disconnect();
+    tocObserver = undefined;
+  }
 };
 
 const updateSearchResults = (): void => {
@@ -466,6 +553,16 @@ const toggleMenu = (): void => {
   document.querySelector<HTMLButtonElement>(".mobile-menu-btn")?.focus({ preventScroll: true });
 };
 
+const flashCopied = (button: HTMLElement): void => {
+  const prev = button.textContent;
+  const label = pt ? "Copiado!" : "Copied!";
+  button.textContent = label;
+  announceCopy(label);
+  setTimeout(() => {
+    button.textContent = prev;
+  }, 1400);
+};
+
 document.addEventListener("click", (event: MouseEvent) => {
   const { target } = event;
   if (!(target instanceof HTMLElement)) return;
@@ -487,6 +584,17 @@ document.addEventListener("click", (event: MouseEvent) => {
     });
     return;
   }
+  if (action === "copy-markdown" && actionEl) {
+    const route = parseHashRoute();
+    if (route.view === "docs") {
+      const page = pageCache.get(route.slug);
+      if (page !== undefined) {
+        void navigator.clipboard?.writeText(page.markdown);
+        flashCopied(actionEl);
+      }
+    }
+    return;
+  }
   if (action === "open-search") {
     void openSearch();
     return;
@@ -504,10 +612,28 @@ document.addEventListener("click", (event: MouseEvent) => {
     return;
   }
 
+  const traitFilterBtn = target.closest<HTMLElement>("[data-trait-filter]");
+  if (traitFilterBtn?.dataset.traitFilter !== undefined) {
+    const filter = traitFilterBtn.dataset.traitFilter;
+    const gallery = traitFilterBtn.closest(".trait-gallery");
+    if (gallery) {
+      for (const btn of gallery.querySelectorAll<HTMLElement>("[data-trait-filter]")) {
+        const active = btn.dataset.traitFilter === filter;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-pressed", String(active));
+      }
+      for (const card of gallery.querySelectorAll<HTMLElement>(".trait-card")) {
+        const tags = (card.dataset.traitTags ?? "").split(/\s+/u);
+        card.hidden = filter !== "all" && !tags.includes(filter);
+      }
+    }
+    return;
+  }
+
   const installBtn = target.closest<HTMLElement>("[data-install-tab]");
   if (installBtn?.dataset.installTab !== undefined) {
     const tab = installBtn.dataset.installTab;
-    if (tab === "npm" || tab === "npx" || tab === "cargo") {
+    if (tab === "npm" || tab === "binstall" || tab === "npx" || tab === "cargo") {
       state.installTab = tab;
       replaceSection(".install-box", renderInstallBox());
       document
@@ -570,14 +696,14 @@ document.addEventListener("click", (event: MouseEvent) => {
     client === "Codex" ||
     client === "Claude Code" ||
     client === "Antigravity" ||
+    client === "Cursor / MCP" ||
     client === "GitHub CI"
   ) {
     state.clientTab = client;
   }
   const stack = target.closest<HTMLElement>(".service-showcase");
   if (stack && (provider !== undefined || client !== undefined)) {
-    const expanded = stack.querySelector("details")?.open ?? false;
-    stack.outerHTML = renderWorkbenchShowcase(state.providerTab, state.clientTab, pt, expanded);
+    stack.outerHTML = renderWorkbenchShowcase(state.providerTab, state.clientTab, pt);
     document
       .querySelector<HTMLButtonElement>(
         provider === undefined
@@ -594,11 +720,7 @@ document.addEventListener("click", (event: MouseEvent) => {
       copyBtn.dataset.copyRaw ??
       (copyBtn.dataset.copy === undefined ? "" : decodeBase64Utf8(copyBtn.dataset.copy));
     void navigator.clipboard?.writeText(raw);
-    const prev = copyBtn.textContent;
-    copyBtn.textContent = pt ? "Copiado!" : "Copied!";
-    setTimeout(() => {
-      copyBtn.textContent = prev;
-    }, 1400);
+    flashCopied(copyBtn);
     return;
   }
 

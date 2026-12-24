@@ -37,7 +37,8 @@ intent without introducing hidden extra obligations.
 | `tier`                    | No       | Optional routing hint: `default` (omitted) or `fast` to route atomic traits through `[fast_decision_model]` when configured (falls back safely) |
 | Markdown body (`context`) | No       | Supporting guidance, examples, or diffs — explains intent only                                                                                  |
 
-> Keep each trait atomic. When you propose a compound rule via MCP `derive_trait`, Arbitra automatically checks atomicity and can decompose it into separate traits or reconcile conflicts against existing rules before writing.
+> [!TIP]
+> Keep each trait atomic. When you propose a compound rule via MCP `derive_trait`, Arbitra automatically checks atomicity and can decompose it into separate traits or reconcile conflicts against existing rules before writing. Need inspiration? Browse 10 ready-to-copy rules in the [Starter Traits Gallery](./starter-traits.md).
 
 ## Multi-directory layering
 

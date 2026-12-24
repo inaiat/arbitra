@@ -4,6 +4,8 @@ Register **`arbitra mcp`** once globally and use it across all of your repositor
 
 ## Register with your coding agent
 
+### Codex, Antigravity, and Claude Code (CLI)
+
 ```sh
 # Codex
 codex mcp add arbitra -- arbitra mcp
@@ -15,7 +17,23 @@ agy mcp add arbitra arbitra mcp
 claude mcp add arbitra -- arbitra mcp
 ```
 
-For repository-level agent instructions, `arbitra init` writes `.agents/skills/arbitra/SKILL.md` ([Agent Skill (`SKILL.md`)](../../skills/arbitra/SKILL.md)) and `.agents/skills/arbitra-prune/SKILL.md` ([Catalog Audit Skill (`arbitra-prune`)](../../skills/arbitra-prune/SKILL.md)). You can also add a short pointer in `AGENTS.md` or `CLAUDE.md`:
+### Cursor, VS Code, Windsurf, Zed, and Claude Desktop (JSON)
+
+In any MCP client configured via JSON (such as `.cursor/mcp.json`, `.vscode/mcp.json`, Windsurf, Zed, or `claude_desktop_config.json`), register `arbitra` as a stdio server:
+
+```json
+{ "mcpServers": { "arbitra": { "command": "arbitra", "args": ["mcp"] } } }
+```
+
+If you prefer not to install `arbitra` globally, use `npx`:
+
+```json
+{ "mcpServers": { "arbitra": { "command": "npx", "args": ["-y", "arbitra", "mcp"] } } }
+```
+
+### Repository instructions & bundled skills
+
+`arbitra init` writes `.agents/skills/arbitra/SKILL.md` ([Agent Skill (`SKILL.md`)](../../skills/arbitra/SKILL.md)) and `.agents/skills/arbitra-prune/SKILL.md` ([Catalog Audit Skill (`arbitra-prune`)](../../skills/arbitra-prune/SKILL.md)). You can also add a short pointer in `AGENTS.md` or `CLAUDE.md`:
 
 ```md
 ## Arbitra
@@ -67,3 +85,6 @@ A single global `arbitra mcp` process handles multiple repositories safely:
 - **Per-project `.env` isolation:** each repository's `.env` is parsed into its own runtime without mutating global process environment variables.
 - **Automatic config reload:** edits to `arbitra.toml` or `.env` are detected on the next tool call and rebuild the runtime cleanly.
 - **Anti-recursion guard:** when `ARBITRA_NESTED=1` is set (inside child CLI provider subprocesses), `arbitra mcp` exposes zero tools (`tools/list` returns `[]`).
+
+> [!TIP]
+> If an MCP client fails to start `arbitra`, run `arbitra validate` in the target repo first to verify your provider config and binary on `PATH`, or pass the absolute path to the binary in `command`.

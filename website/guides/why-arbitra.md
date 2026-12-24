@@ -83,4 +83,26 @@ The CLI and MCP can reuse assessments from the same local SQLite database. After
 
 Arbitra verifies that a quote identifies a unique location in the reviewed snapshot. The model can still misinterpret the rule or miss a violation. Confirm the judgment in review and prefer deterministic checks whenever possible.
 
-[Get started](./quickstart.md) · [Write a trait](./traits.md) · [Set up CI](./git-workflows.md) · [Understand detection](./detection.md)
+## Common questions
+
+### Why not just write an ESLint, Clippy, Ruff, or Semgrep rule?
+
+Use deterministic linters whenever an exact AST pattern exists — they are faster, free, and 100% reproducible. Use Arbitra for decisions that depend on **intent and semantics**: whether `log.warn({ requestId, ...body })` leaks a password field from a type declared above, whether a domain port leaks framework concepts, or whether an error type belongs beside its operation.
+
+### Does Arbitra send my code to third-party servers?
+
+Arbitra itself has **zero telemetry**. Where code goes depends solely on the provider you configure: local **Ollama** keeps everything on your machine or runner; **Codex / Claude / AGY** reuse your existing SSO CLI session; and corporate OpenAI-compatible gateways can be locked down with `security.allowed_hosts` and `ARBITRA_ALLOWED_HOSTS`.
+
+### Won't LLM review be slow or expensive in CI?
+
+Locally, SSO CLIs (`codex`, `claude`, `agy`) and Ollama cost zero extra API keys. In GitHub Actions, [`inaiat/arbitra-action@v1`](./git-workflows.md) runs Qwen locally on Ubuntu runners with `cache: true` — warm PR re-runs hit the SQLite cache and skip Docker entirely (`0 model call(s)`, >90% faster). For high-volume repos with simple rules, `[fast_decision_model]` screens clean files in milliseconds with TypeSafe Jev.
+
+### What if the model hallucinates a line number or gives a noisy finding?
+
+Arbitra never trusts model-invented line numbers. Every finding quote is matched verbatim against the reviewed snapshot and marked `verified`, `ambiguous`, `unmatched`, or `unavailable`. Uncertain decisions return `inconclusive` (ignored by default under `--fail-on violation`), and you can roll out any new trait with `--fail-on never` first.
+
+### Does it work with Cursor, VS Code, Windsurf, or Zed?
+
+Yes. `arbitra mcp` speaks standard JSON-RPC 2.0 stdio MCP (protocol versions `2024-11-05` through `2025-11-25`) and works with any MCP client via a 5-line `mcpServers` JSON entry. See [MCP Server & Agents](./mcp-setup.md).
+
+[Get started](./quickstart.md) · [Starter Traits Gallery](./starter-traits.md) · [Write a trait](./traits.md) · [Set up CI](./git-workflows.md) · [Understand detection](./detection.md)

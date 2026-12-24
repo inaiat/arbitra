@@ -83,4 +83,26 @@ A CLI e o MCP podem reutilizar as avaliações do mesmo SQLite local. Depois de 
 
 O Arbitra confirma que a citação identifica uma localização única na versão analisada. O modelo ainda pode interpretar mal a regra ou deixar passar um problema. Confirme a avaliação no code review e prefira verificações determinísticas quando possível.
 
-[Primeiros passos](./quickstart.md) · [Escrever um trait](./traits.md) · [Configurar o CI](./git-workflows.md) · [Entender a detecção](./detection.md)
+## Perguntas frequentes
+
+### Por que não usar apenas ESLint, Clippy, Ruff ou Semgrep?
+
+Sempre use linters determinísticos quando existir um padrão sintático exato — eles são instantâneos e 100% determinísticos. Use o Arbitra para decisões que dependem de **intenção e semântica**: perceber que `log.warn({ requestId, ...body })` vaza um campo `password` definido em outro tipo, que uma porta de domínio expôs abstrações de framework ou que um erro deveria viver junto à sua operação.
+
+### O Arbitra envia meu código para servidores externos?
+
+O Arbitra não possui **nenhuma telemetria**. O destino do código depende apenas do provedor que você configurar: com **Ollama** local, tudo fica na sua máquina ou runner; **Codex / Claude / AGY** reutilizam sua sessão SSO; e gateways corporativos podem ser restritos com `security.allowed_hosts` e `ARBITRA_ALLOWED_HOSTS`.
+
+### Revisão com IA não fica lenta ou cara no CI?
+
+Localmente, as CLIs SSO (`codex`, `claude`, `agy`) e o Ollama não exigem nenhuma chave de API extra. No GitHub Actions, a [`inaiat/arbitra-action@v1`](./git-workflows.md) roda Qwen localmente em runners Ubuntu com `cache: true` — reexecuções em cache pulam o Docker completamente (`0 model call(s)`, >90% mais rápidas). Em repositórios grandes, `[fast_decision_model]` faz triagem em milissegundos com TypeSafe Jev.
+
+### E se o modelo inventar um número de linha ou gerar falso positivo?
+
+O Arbitra nunca confia em números de linha gerados pelo modelo. Toda citação é conferida literalmente na versão analisada e classificada como `verified`, `ambiguous`, `unmatched` ou `unavailable`. Casos duvidosos viram `inconclusive` (que não bloqueiam com `--fail-on violation`), e você pode testar regras novas com `--fail-on never`.
+
+### Funciona com Cursor, VS Code, Windsurf ou Zed?
+
+Sim. O `arbitra mcp` implementa MCP padrão em JSON-RPC 2.0 por stdio (versões `2024-11-05` a `2025-11-25`) e funciona em qualquer cliente MCP com um bloco `mcpServers` em JSON. Veja [Servidor MCP e agentes](./mcp-setup.md).
+
+[Primeiros passos](./quickstart.md) · [Galeria de traits prontos](./starter-traits.md) · [Escrever um trait](./traits.md) · [Configurar o CI](./git-workflows.md) · [Entender a detecção](./detection.md)

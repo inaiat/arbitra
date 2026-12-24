@@ -5,7 +5,8 @@ export interface RankedSearchResult {
   readonly score: number;
 }
 
-const normalize = (text: string) => text.toLowerCase().normalize("NFD").replaceAll(/\p{M}/gu, "");
+const normalize = (text: string): string =>
+  text.toLowerCase().normalize("NFD").replaceAll(/\p{M}/gu, "");
 
 export const searchDocs = (
   index: readonly SearchEntry[],
@@ -16,7 +17,7 @@ export const searchDocs = (
   if (query.length === 0) {
     return index
       .filter((entry) => entry.kind === "guide")
-      .slice(0, 8)
+      .slice(0, 12)
       .map((entry) => ({ entry, score: 1 }));
   }
 
@@ -33,15 +34,15 @@ export const searchDocs = (
 
     for (const term of terms) {
       if (titleLower === term) {
-        score += 120;
+        score += 140;
       } else if (titleLower.startsWith(term)) {
-        score += 80;
+        score += 90;
       } else if (titleLower.includes(term)) {
-        score += 50;
+        score += 55;
       } else if (subtitleLower.includes(term)) {
-        score += 25;
+        score += 28;
       } else if (keywordsLower.includes(term)) {
-        score += 10;
+        score += 12;
       } else {
         matchesAll = false;
         break;
@@ -49,10 +50,10 @@ export const searchDocs = (
     }
 
     if (!matchesAll) continue;
-    if (entry.kind === "guide") score += 15;
-    else if (entry.kind === "cli") score += 13;
-    else if (entry.kind === "config") score += 12;
-    else if (entry.kind === "mcp") score += 11;
+    if (entry.kind === "guide") score += 16;
+    else if (entry.kind === "cli") score += 14;
+    else if (entry.kind === "config") score += 13;
+    else if (entry.kind === "mcp") score += 12;
 
     scored.push({ entry, score });
   }

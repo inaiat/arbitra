@@ -48,6 +48,9 @@ jobs:
       - name: Build binary for npm launcher tests
         run: cargo build --locked
 
+      - name: Validate the repository's review traits
+        run: ./target/debug/arbitra validate
+
       - name: Check npm manifest version sync
         run: vpx scripts/stage-npm-packages.mjs --check
 

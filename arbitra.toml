@@ -1,0 +1,3 @@
+[execution]
+# Keep each review within the local Ollama model's per-response token limit.
+max_traits_per_batch = 1

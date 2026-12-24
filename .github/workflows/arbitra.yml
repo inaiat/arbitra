@@ -1,0 +1,29 @@
+name: Arbitra review
+
+on: pull_request
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arbitra-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: inaiat/arbitra-action@v1
+        with:
+          version: "0.1.9"
+          provider: ollama
+          model: qwen3:4b-instruct
+          cache: true
+          fail-on: violation

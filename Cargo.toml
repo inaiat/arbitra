@@ -11,7 +11,9 @@ keywords = ["mcp", "ai", "coding-agent", "code-review", "traits"]
 categories = ["command-line-utilities", "development-tools"]
 readme = "README.md"
 exclude = [
+    ".agents/**",
     ".github/**",
+    "arbitra.toml",
     "examples/**",
     "llms.txt",
     "npm/**",

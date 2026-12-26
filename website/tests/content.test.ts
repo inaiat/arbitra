@@ -34,7 +34,14 @@ void test("home shows the video poster before inline playback with localized cap
     );
     assert.match(html, /<button [^>]*data-action="watch-demo"[^>]*aria-controls="demo-video"/u);
     assert.ok(html.includes(language === "en" ? "Watch the demo" : "Assistir ao vídeo"));
-    assert.doesNotMatch(html, /autoplay|<dialog/u);
+    assert.doesNotMatch(html, /autoplay|<dialog|<iframe/u);
+    assert.match(html, /<a [^>]*href="https:\/\/youtu\.be\/QoJpJY12IzI"/u);
+    assert.ok(
+      html.includes(
+        language === "en" ? "Full tutorial on YouTube" : "Tutorial completo no YouTube",
+      ),
+    );
+    assert.match(html, /<time datetime="PT2M15S">2:15<\/time>/u);
     assert.deepEqual(
       [...html.matchAll(/<track [^>]*srclang="([^"]+)"[^>]* default>/gu)].map((match) => match[1]),
       [language],
@@ -131,6 +138,10 @@ void test("generated docs cover every nav item, starter traits gallery, markdown
   const overviewPage = await DOC_LOADERS.overview?.();
   assert.ok(overviewPage !== undefined);
   assert.match(overviewPage.html, /href="#demo"/u);
+  assert.match(
+    overviewPage.html,
+    /<a href="https:\/\/youtu\.be\/QoJpJY12IzI"[^>]*><img src="\.\/arbitra-tutorial\.jpg"/u,
+  );
   assert.equal(overviewPage.html.includes('href="https://inaiat.github.io/arbitra/#demo"'), false);
   assert.equal(overviewPage.html.includes('stage-<span class="tok-kw">npm</span>-packages'), false);
 });

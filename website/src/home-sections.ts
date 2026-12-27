@@ -188,16 +188,23 @@ export const renderDemo = (pt: boolean): string => {
   const play = pt ? "Assistir ao vídeo" : "Watch the demo";
   return `
     <div class="hero-demo" id="demo">
-      <video id="demo-video" playsinline preload="none" poster="./arbitra-demo.webp" src="./arbitra-demo.mp4" aria-label="${title}">
-        <track kind="captions" src="./arbitra-demo.en.vtt" srclang="en" label="English" ${pt ? "" : "default"}>
-        <track kind="subtitles" src="./arbitra-demo.pt-BR.vtt" srclang="pt-BR" label="Português (Brasil)" ${pt ? "default" : ""}>
-      </video>
-      <button type="button" class="demo-trigger" data-action="watch-demo" aria-controls="demo-video" aria-label="${play} — ${title} (0:36)">
-        <span class="demo-play" aria-hidden="true">▶︎</span>
-        <strong>${play}</strong>
-        <span class="demo-cc" aria-hidden="true">CC</span>
-        <time datetime="PT36S">0:36</time>
-      </button>
+      <div class="demo-player">
+        <video id="demo-video" playsinline preload="none" poster="./arbitra-demo.webp" src="./arbitra-demo.mp4" aria-label="${title}">
+          <track kind="captions" src="./arbitra-demo.en.vtt" srclang="en" label="English" ${pt ? "" : "default"}>
+          <track kind="subtitles" src="./arbitra-demo.pt-BR.vtt" srclang="pt-BR" label="Português (Brasil)" ${pt ? "default" : ""}>
+        </video>
+        <button type="button" class="demo-trigger" data-action="watch-demo" aria-controls="demo-video" aria-label="${play} — ${title} (0:36)">
+          <span class="demo-play" aria-hidden="true">▶︎</span>
+          <strong>${play}</strong>
+          <span class="demo-cc" aria-hidden="true">CC</span>
+          <time datetime="PT36S">0:36</time>
+        </button>
+      </div>
+      <a class="demo-tutorial" href="https://youtu.be/QoJpJY12IzI" target="_blank" rel="noopener noreferrer">
+        <strong>${pt ? "Tutorial completo no YouTube" : "Full tutorial on YouTube"} <span aria-hidden="true">↗</span></strong>
+        <time datetime="PT2M15S">2:15</time>
+        <span>${pt ? "Crie um trait e revise um PR com Ollama no GitHub Actions." : "Write a trait and review a PR with Ollama in GitHub Actions."}</span>
+      </a>
     </div>
   `;
 };

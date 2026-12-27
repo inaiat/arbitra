@@ -15,7 +15,9 @@ You left the same design comment in three pull requests. Next session, a new tea
 
 [Watch the 36-second demo](https://inaiat.github.io/arbitra/#demo) to see how Arbitra catches a password leak in `log.warn({ requestId, ...body })`.
 
-![Arbitra workflow: turn a Markdown trait into verified line-by-line review findings](website/public/arbitra-showcase.png)
+**[Watch the full tutorial on YouTube (2:15)](https://youtu.be/QoJpJY12IzI)** · [Write a trait](https://youtu.be/QoJpJY12IzI?t=15) · [Check the diff](https://youtu.be/QoJpJY12IzI?t=48) · [Run Ollama in GitHub Actions](https://youtu.be/QoJpJY12IzI?t=81)
+
+[![Watch how to turn a PR comment about a leaked password into a CI check with Arbitra and Ollama](website/public/arbitra-tutorial.jpg)](https://youtu.be/QoJpJY12IzI)
 
 ## Where Arbitra fits
 
@@ -27,6 +29,8 @@ You left the same design comment in three pull requests. Next session, a new tea
 | Test | Does the implementation behave correctly? | Can we restore a saved checkpoint? |
 
 Read [Why Arbitra? & FAQ](https://inaiat.github.io/arbitra/#/docs/why-arbitra), or copy any of 10 validated rules from the [Starter Traits Gallery](https://inaiat.github.io/arbitra/#/docs/starter-traits).
+
+![Arbitra workflow: turn a Markdown trait into verified line-by-line review findings](website/public/arbitra-showcase.png)
 
 ## Highlights
 
